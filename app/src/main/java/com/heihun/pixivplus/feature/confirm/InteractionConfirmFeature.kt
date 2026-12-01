@@ -26,6 +26,7 @@ class InteractionConfirmFeature : ConfigurableFeature(
     "interaction_confirm", "互动操作确认", ConfigKeys.INTERACTION_CONFIRM_ENABLED
 ) {
     private val pending = WeakHashMap<Activity, InteractionPolicy.Once>()
+    private val bookmarkApproval = BookmarkClickApproval()
 
     override fun hook(host: Host) {
         if (host.versionName != "6.192.1") {
@@ -36,6 +37,7 @@ class InteractionConfirmFeature : ConfigurableFeature(
         val prefix = "jp.pxv.android.feature.component.androidview.button."
         hookButton(host, prefix + "LikeButton") { bookmarkTarget(it, "e") }
         hookButton(host, prefix + "FloatingLikeButton") { bookmarkTarget(it, "w") }
+        hookLikeClickWrapper(host)
         hookButton(host, prefix + "FollowButton", ::followTarget)
         hookWatchlistButtons(host)
         hookWatchlistRemovalMenu(host)
@@ -47,6 +49,7 @@ class InteractionConfirmFeature : ConfigurableFeature(
         XposedBridge.hookMethod(click, object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 val button = param.thisObject as? View ?: return
+                if (bookmarkApproval.permits(button, target(button))) return
                 val args = param.args.clone()
                 if (confirm(button, { target(button) }) {
                     XposedBridge.invokeOriginalMethod(click, button, args)
@@ -54,6 +57,36 @@ class InteractionConfirmFeature : ConfigurableFeature(
             }
         })
         ModuleLog.i(displayName, "click hook installed: ${clazz.simpleName}")
+    }
+
+    private fun hookLikeClickWrapper(host: Host) {
+        val clazz = sequenceOf("q0", "defpackage.q0")
+            .mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }.firstOrNull() ?: return
+        val click = ReflectUtil.findMethod(clazz, "onClick", View::class.java) ?: return
+        XposedBridge.hookMethod(click, object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                // az4.setOnClickListener 的 q0 变体13先改变 LikeHeart，再调用 LikeButton。
+                // 仅处理这一已验证的按钮/回调组合，不拦截 q0 的其他菜单或点击变体。
+                if (ReflectUtil.readField(param.thisObject, "a") != 13) return
+                val button = ReflectUtil.readField(param.thisObject, "b") as? View ?: return
+                if (button.javaClass.name != "jp.pxv.android.feature.component.androidview.button.LikeButton") return
+                if (ReflectUtil.readField(param.thisObject, "c") !== button) return
+                val expected = bookmarkTarget(button, "e") ?: return
+                if (bookmarkApproval.permits(button, expected)) return
+                val wrapper = param.thisObject
+                val args = param.args.clone()
+                if (confirm(button, {
+                    // 弹窗期间列表复用或替换监听器后，不再重放旧包装器。
+                    val info = ReflectUtil.readField(button, "mListenerInfo")
+                    if (ReflectUtil.readField(info, "mOnClickListener") === wrapper) bookmarkTarget(button, "e") else null
+                }) {
+                    bookmarkApproval.replay(button, expected) {
+                        XposedBridge.invokeOriginalMethod(click, wrapper, args)
+                    }
+                }) param.result = null
+            }
+        })
+        ModuleLog.i(displayName, "LikeButton outer animation/click wrapper hook installed")
     }
 
     private fun bookmarkTarget(button: View, field: String): InteractionTarget? {
