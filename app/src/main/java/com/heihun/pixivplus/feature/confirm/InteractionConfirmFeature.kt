@@ -63,9 +63,7 @@ class InteractionConfirmFeature : ConfigurableFeature(
             "jp.pxv.android.domain.commonentity.PixivNovel" -> "novel"
             else -> return null
         }
-        val id = ReflectUtil.invoke(work, ReflectUtil.findMethod(work.javaClass, "getId")) as? Long ?: return null
-        val bookmarked = ReflectUtil.invoke(work, ReflectUtil.findMethod(work.javaClass, "getIsBookmarked")) as? Boolean ?: return null
-        return InteractionTarget(kind, id, if (bookmarked) InteractionAction.BOOKMARK_REMOVE else InteractionAction.BOOKMARK_ADD)
+        return BookmarkTargetReader.read(work, kind)
     }
 
     private fun followTarget(button: View): InteractionTarget? {
