@@ -32,6 +32,7 @@ object ApiHooks {
     /** fromChain=true 表示来自真实请求链，永远覆盖；false 仅作首次兜底。 */
     private fun noteHostClient(client: Any?, fromChain: Boolean) {
         if (client == null) return
+        HostConnections.noteClient(client)
         if (fromChain) {
             if (hostClientRef.get() == null) ModuleLog.i("ApiHooks", "host okhttp client captured (call chain)")
             hostClientRef.set(client)

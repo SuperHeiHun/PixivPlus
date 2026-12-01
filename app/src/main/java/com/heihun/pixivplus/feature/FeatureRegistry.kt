@@ -31,6 +31,7 @@ object FeatureRegistry {
         features.add(com.heihun.pixivplus.feature.slim.BottomSlimFeature())
         features.add(com.heihun.pixivplus.feature.slim.MyPageSlimFeature())
         features.add(com.heihun.pixivplus.feature.confirm.InteractionConfirmFeature())
+        features.add(com.heihun.pixivplus.feature.reconnect.NetworkReconnectFeature())
 
         for (feature in features) {
             try {

@@ -12,4 +12,5 @@ object FeatureMenuOrder {
     const val SAVE_GIF = 10201
     const val SAVE_PDF = 10210
     const val SAVE_TXT = 10211
+    const val RECONNECT = 10300
 }

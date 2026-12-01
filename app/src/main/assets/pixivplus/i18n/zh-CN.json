@@ -622,6 +622,12 @@
     "interaction.confirm_message": "确定执行“%1$s”吗？取消不会改变当前状态。",
     "interaction.target_changed": "目标或操作状态已变化，请重新点击。",
     "interaction.unavailable": "无法确认此操作，未执行，请重试。",
-    "interaction.host_failed": "Pixiv 未能完成操作，请检查当前状态后再重试。"
+    "interaction.host_failed": "Pixiv 未能完成操作，请检查当前状态后再重试。",
+    "work.reconnect_network": "重连网络",
+    "work.reconnecting": "正在重建可复用网络连接…",
+    "work.reconnect_busy": "正在重连，请稍候。",
+    "work.reconnect_target_changed": "页面已变化，请在当前作品重新选择重连。",
+    "work.reconnect_unavailable": "无法重建网络连接或重试当前页面。",
+    "work.reconnect_retry_started": "已清理空闲连接，开始重试当前插画。"
   }
 }

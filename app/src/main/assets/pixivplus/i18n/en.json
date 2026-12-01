@@ -622,6 +622,12 @@
     "interaction.confirm_message": "Perform “%1$s”? Cancelling will leave the current state unchanged.",
     "interaction.target_changed": "The target or its state has changed. Please tap again.",
     "interaction.unavailable": "Could not confirm this action. Nothing was performed; please try again.",
-    "interaction.host_failed": "Pixiv could not complete the action. Check its current state before trying again."
+    "interaction.host_failed": "Pixiv could not complete the action. Check its current state before trying again.",
+    "work.reconnect_network": "Reconnect network",
+    "work.reconnecting": "Rebuilding reusable network connections…",
+    "work.reconnect_busy": "A reconnect is already in progress.",
+    "work.reconnect_target_changed": "The page has changed. Reconnect again on the current artwork.",
+    "work.reconnect_unavailable": "Could not rebuild the network connections or retry this page.",
+    "work.reconnect_retry_started": "Idle connections cleared; retrying the current artwork."
   }
 }
