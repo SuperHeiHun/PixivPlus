@@ -25,6 +25,14 @@ object ConfigKeys {
     val CAPTION_FIX = ConfigKey("caption_fix", true, { it.toString() }, { it.toBoolean() })
     val CAPTION_LINKS_ENABLED = ConfigKey("caption_links_enabled", true, { it.toString() }, { it.toBoolean() })
 
+    val INTERACTION_CONFIRM_ENABLED = ConfigKey("interaction_confirm_enabled", false, { it.toString() }, { it.toBoolean() })
+    val CONFIRM_BOOKMARK_ADD = ConfigKey("confirm_bookmark_add", false, { it.toString() }, { it.toBoolean() })
+    val CONFIRM_BOOKMARK_REMOVE = ConfigKey("confirm_bookmark_remove", false, { it.toString() }, { it.toBoolean() })
+    val CONFIRM_WATCHLIST_ADD = ConfigKey("confirm_watchlist_add", false, { it.toString() }, { it.toBoolean() })
+    val CONFIRM_WATCHLIST_REMOVE = ConfigKey("confirm_watchlist_remove", false, { it.toString() }, { it.toBoolean() })
+    val CONFIRM_FOLLOW_ADD = ConfigKey("confirm_follow_add", false, { it.toString() }, { it.toBoolean() })
+    val CONFIRM_FOLLOW_REMOVE = ConfigKey("confirm_follow_remove", false, { it.toString() }, { it.toBoolean() })
+
     val PROXY_MODE = ConfigKey("proxy_mode", "system", { it }, { it })
 
     val PROXY_HOST = ConfigKey("proxy_host", "", { it }, { it })

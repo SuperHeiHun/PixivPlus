@@ -30,6 +30,7 @@ object FeatureRegistry {
         features.add(com.heihun.pixivplus.feature.drawer.DrawerSlimFeature())
         features.add(com.heihun.pixivplus.feature.slim.BottomSlimFeature())
         features.add(com.heihun.pixivplus.feature.slim.MyPageSlimFeature())
+        features.add(com.heihun.pixivplus.feature.confirm.InteractionConfirmFeature())
 
         for (feature in features) {
             try {
@@ -70,6 +71,8 @@ object FeatureRegistry {
         watchedKeys.add(ConfigKeys.BOTTOM_SLIM_ITEMS)
         watchedKeys.add(ConfigKeys.MY_PAGE_SLIM_ENABLED)
         watchedKeys.add(ConfigKeys.MY_PAGE_SLIM_ITEMS)
+        watchedKeys.add(ConfigKeys.INTERACTION_CONFIRM_ENABLED)
+        for (action in com.heihun.pixivplus.feature.confirm.InteractionAction.entries) watchedKeys.add(action.configKey)
 
         for (key in watchedKeys) {
             config.addListener(key) { value ->

@@ -606,6 +606,22 @@
     "slim.tab_my_page": "个人首页",
     "settings.caption_links": "简介链接点击",
     "settings.caption_links_hint": "让插画／小说简介及简介翻译弹窗中的链接和 Pixiv 引用可点击，独立于翻译与简介修复开关。",
-    "work.caption_link_open_failed": "无法打开此简介链接，可能未安装兼容的查看应用。"
+    "work.caption_link_open_failed": "无法打开此简介链接，可能未安装兼容的查看应用。",
+    "interaction.title": "互动操作确认",
+    "interaction.hint": "点赞、加入追更列表、关注及取消这些操作前弹窗确认，默认关闭。",
+    "interaction.options": "选择确认弹窗",
+    "interaction.options_hint": "六项开关独立，默认全部关闭。开启总开关后，所选弹窗才会生效。",
+    "interaction.count": "选择弹窗（%1$d/6）",
+    "interaction.bookmark_add": "点赞（加入收藏）",
+    "interaction.bookmark_remove": "取消点赞（取消收藏）",
+    "interaction.watchlist_add": "加入追更列表",
+    "interaction.watchlist_remove": "移出追更列表",
+    "interaction.follow_add": "关注",
+    "interaction.follow_remove": "取消关注",
+    "interaction.confirm_title": "确认操作",
+    "interaction.confirm_message": "确定执行“%1$s”吗？取消不会改变当前状态。",
+    "interaction.target_changed": "目标或操作状态已变化，请重新点击。",
+    "interaction.unavailable": "无法确认此操作，未执行，请重试。",
+    "interaction.host_failed": "Pixiv 未能完成操作，请检查当前状态后再重试。"
   }
 }

@@ -606,6 +606,22 @@
     "slim.tab_my_page": "My page",
     "settings.caption_links": "Clickable caption links",
     "settings.caption_links_hint": "Make links and Pixiv references clickable in artwork/novel captions and caption translation dialogs. Independent of translation and caption restoration.",
-    "work.caption_link_open_failed": "Could not open this caption link. No compatible app may be installed."
+    "work.caption_link_open_failed": "Could not open this caption link. No compatible app may be installed.",
+    "interaction.title": "Confirm interaction actions",
+    "interaction.hint": "Ask before liking, adding to Watchlist or following, and before undoing these actions. Off by default.",
+    "interaction.options": "Choose confirmation dialogs",
+    "interaction.options_hint": "Six independent switches, all off by default. Enable the main switch to apply your selection.",
+    "interaction.count": "Choose dialogs (%1$d/6)",
+    "interaction.bookmark_add": "Like (add bookmark)",
+    "interaction.bookmark_remove": "Unlike (remove bookmark)",
+    "interaction.watchlist_add": "Add to Watchlist",
+    "interaction.watchlist_remove": "Remove from Watchlist",
+    "interaction.follow_add": "Follow",
+    "interaction.follow_remove": "Unfollow",
+    "interaction.confirm_title": "Confirm action",
+    "interaction.confirm_message": "Perform “%1$s”? Cancelling will leave the current state unchanged.",
+    "interaction.target_changed": "The target or its state has changed. Please tap again.",
+    "interaction.unavailable": "Could not confirm this action. Nothing was performed; please try again.",
+    "interaction.host_failed": "Pixiv could not complete the action. Check its current state before trying again."
   }
 }

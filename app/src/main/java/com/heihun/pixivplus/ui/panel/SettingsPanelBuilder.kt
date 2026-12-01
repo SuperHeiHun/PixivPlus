@@ -337,6 +337,20 @@ object SettingsPanelBuilder {
         ) { checked -> putConfig(ConfigKeys.ILLUST_SAVE_ENABLED, checked) })
         addRow(card, UiKit.switchRow(
             activity,
+            com.heihun.pixivplus.core.i18n.InteractionText.TITLE(),
+            com.heihun.pixivplus.core.i18n.InteractionText.HINT(),
+            configValue(ConfigKeys.INTERACTION_CONFIRM_ENABLED),
+            actionLabel = com.heihun.pixivplus.core.i18n.InteractionText.COUNT(
+                com.heihun.pixivplus.feature.confirm.InteractionAction.entries.count { configValue(it.configKey) }
+            ),
+            onAction = { entry -> InteractionConfirmPanel.show(activity) {
+                entry.text = com.heihun.pixivplus.core.i18n.InteractionText.COUNT(
+                    com.heihun.pixivplus.feature.confirm.InteractionAction.entries.count { configValue(it.configKey) }
+                )
+            } }
+        ) { checked -> putConfig(ConfigKeys.INTERACTION_CONFIRM_ENABLED, checked) })
+        addRow(card, UiKit.switchRow(
+            activity,
             S.TRANSLATE(),
             S.TRANSLATE_HINT(),
             configValue(ConfigKeys.TRANSLATE_ENABLED),

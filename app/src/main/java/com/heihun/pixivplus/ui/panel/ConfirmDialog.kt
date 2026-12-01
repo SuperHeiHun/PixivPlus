@@ -21,10 +21,12 @@ object ConfirmDialog {
         message: String,
         confirmLabel: String = C.CONFIRM(),
         danger: Boolean = false,
+        onDismiss: (() -> Unit)? = null,
         onConfirm: () -> Unit
-    ) {
+    ): Boolean {
         try {
             val dialog = UiKit.dialog(activity)
+            if (onDismiss != null) dialog.setOnDismissListener { onDismiss() }
             val palette = UiKit.colors(activity)
             val root = UiKit.dialogSurface(activity)
 
@@ -72,6 +74,7 @@ object ConfirmDialog {
                 UiKit.filledButton(activity, confirmLabel)
             }).apply {
                 setOnClickListener {
+                    isEnabled = false
                     UiKit.dismissAnimated(dialog, root) { onConfirm() }
                 }
             }
@@ -98,8 +101,10 @@ object ConfirmDialog {
             UiKit.applyDialogWidth(dialog, 0.9f, 460)
             UiKit.animateDialogIn(root)
             ModuleLog.i(TAG, "confirm shown: $title")
+            return true
         } catch (t: Throwable) {
             ModuleLog.e(TAG, "show failed", t)
+            return false
         }
     }
 }
