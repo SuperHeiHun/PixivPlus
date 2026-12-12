@@ -122,7 +122,7 @@ object CaptionLinks {
     fun fromUrl(value: String, start: Int, end: Int): Link? {
         if (start < 0 || end <= start) return null
         val raw = value.trim()
-        val url = try {
+        var url = try {
             when {
                 raw.startsWith("/") -> PIXIV_BASE.resolve(raw).toString()
                 BARE_PIXIV.containsMatchIn(raw) -> "https://$raw"
@@ -130,6 +130,9 @@ object CaptionLinks {
                 else -> raw
             }
         } catch (_: Exception) { return null }
+        if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+            url = LinkNavigationPolicy.originalUrl(url) ?: return null
+        }
         val uri = try { URI(url) } catch (_: Exception) { return null }
         if (uri.scheme.equals("pixiv", true)) {
             val type = uri.host?.lowercase(Locale.ROOT) ?: return null

@@ -1,7 +1,5 @@
 package com.heihun.pixivplus.ui
 
-import android.content.Intent
-import android.net.Uri
 import android.text.Html
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -11,13 +9,8 @@ import android.text.style.ClickableSpan
 import android.text.style.URLSpan
 import android.view.View
 import android.widget.TextView
-import android.widget.Toast
-import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.config.ConfigKeys
-import com.heihun.pixivplus.core.i18n.WorkText as W
-import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.translate.CaptionLinks
-import com.heihun.pixivplus.core.util.DetailPagerResolver
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 
 /** 仅增强指定简介控件，不更改原文本、格式、选择功能或宿主已有可点击 span。 */
@@ -64,19 +57,7 @@ internal object CaptionLinkifier {
     private class ManagedSpan(val link: CaptionLinks.Link, val color: Int, val underline: Boolean) : ClickableSpan() {
         override fun onClick(widget: View) {
             if (!ConfigStoreRegistry.store.get(ConfigKeys.CAPTION_LINKS_ENABLED)) return
-            val owner = DetailPagerResolver.activityOf(widget.context)
-            val context = owner ?: widget.context
-            for (url in listOf(link.deepLink, link.webUrl).distinct()) {
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    if (url.startsWith("pixiv://")) intent.setPackage(Host.PACKAGE)
-                    if (owner == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
-                    return
-                } catch (_: Exception) { }
-            }
-            ModuleLog.w("CaptionLinks", "no viewer available for caption link")
-            Toast.makeText(context, W.CAPTION_LINK_OPEN_FAILED(), Toast.LENGTH_LONG).show()
+            LinkNavigator.dispatch(widget.context, link)
         }
 
         override fun updateDrawState(ds: TextPaint) {

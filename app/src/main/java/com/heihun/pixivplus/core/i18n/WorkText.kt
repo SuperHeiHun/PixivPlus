@@ -29,6 +29,8 @@ internal object WorkText {
     val CAPTION_LINK_OPEN_FAILED = Text("work.caption_link_open_failed")
     val CAPTION_EXPAND = Text("work.caption_expand")
     val CAPTION_COLLAPSE = Text("work.caption_collapse")
+    val EXTERNAL_LINK_TITLE = Text("work.external_link_title")
+    val EXTERNAL_LINK_MESSAGE = Text("work.external_link_message")
     val RECONNECT_NETWORK = Text("work.reconnect_network")
     val RECONNECTING = Text("work.reconnecting")
     val RECONNECT_BUSY = Text("work.reconnect_busy")
