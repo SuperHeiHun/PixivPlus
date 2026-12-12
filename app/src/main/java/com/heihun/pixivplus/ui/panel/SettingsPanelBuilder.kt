@@ -333,7 +333,13 @@ object SettingsPanelBuilder {
             activity,
             S.CAPTION_COLLAPSE(),
             S.CAPTION_COLLAPSE_HINT(),
-            configValue(ConfigKeys.CAPTION_COLLAPSE_ENABLED)
+            configValue(ConfigKeys.CAPTION_COLLAPSE_ENABLED),
+            actionLabel = if (configText(ConfigKeys.CAPTION_COLLAPSE_POSITION) == "top")
+                S.CAPTION_COLLAPSE_TOP() else S.CAPTION_COLLAPSE_BOTTOM(),
+            onAction = { entry -> CaptionCollapsePositionPanel.show(activity) {
+                entry.text = if (configText(ConfigKeys.CAPTION_COLLAPSE_POSITION) == "top")
+                    S.CAPTION_COLLAPSE_TOP() else S.CAPTION_COLLAPSE_BOTTOM()
+            } }
         ) { checked -> putConfig(ConfigKeys.CAPTION_COLLAPSE_ENABLED, checked) })
         addRow(card, UiKit.switchRow(
             activity,

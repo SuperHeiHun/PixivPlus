@@ -5,6 +5,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CaptionCollapsePolicyTest {
+    @Test fun `position defaults to bottom and invalid persisted values fall back`() {
+        assertEquals("bottom", ConfigKeys.CAPTION_COLLAPSE_POSITION.defaultValue)
+        assertEquals("top", ConfigKeys.CAPTION_COLLAPSE_POSITION.decode("top"))
+        assertEquals("bottom", ConfigKeys.CAPTION_COLLAPSE_POSITION.decode("unknown"))
+        assertEquals("bottom", ConfigKeys.CAPTION_COLLAPSE_POSITION.encode("unknown"))
+    }
+    @Test fun `action moves above or below caption without disturbing adjacent children`() {
+        assertEquals(2, CaptionCollapsePolicy.actionIndex(2, -1, "top"))
+        assertEquals(3, CaptionCollapsePolicy.actionIndex(2, -1, "bottom"))
+        assertEquals(2, CaptionCollapsePolicy.actionIndex(2, 3, "top"))
+        assertEquals(3, CaptionCollapsePolicy.actionIndex(3, 2, "bottom"))
+        assertEquals(2, CaptionCollapsePolicy.actionIndex(3, 2, "top"))
+        assertEquals(3, CaptionCollapsePolicy.actionIndex(2, 3, "bottom"))
+        assertEquals(1, CaptionCollapsePolicy.actionIndex(0, -1, "unknown"))
+    }
     @Test fun `collapse is off by default`() {
         assertFalse(ConfigKeys.CAPTION_COLLAPSE_ENABLED.defaultValue)
         assertFalse(CaptionCollapsePolicy.canCollapse(false, true, 100))

@@ -25,6 +25,8 @@ object ConfigKeys {
     val CAPTION_FIX = ConfigKey("caption_fix", true, { it.toString() }, { it.toBoolean() })
     val CAPTION_LINKS_ENABLED = ConfigKey("caption_links_enabled", true, { it.toString() }, { it.toBoolean() })
     val CAPTION_COLLAPSE_ENABLED = ConfigKey("caption_collapse_enabled", false, { it.toString() }, { it.toBoolean() })
+    val CAPTION_COLLAPSE_POSITION = ConfigKey("caption_collapse_position", "bottom",
+        { if (it == "top") "top" else "bottom" }, { if (it == "top") "top" else "bottom" })
     val EXTERNAL_LINK_CONFIRM_ENABLED = ConfigKey("external_link_confirm_enabled", false, { it.toString() }, { it.toBoolean() })
     val PAWCHIVE_SEARCH_ENABLED = ConfigKey("pawchive_search_enabled", false, { it.toString() }, { it.toBoolean() })
 

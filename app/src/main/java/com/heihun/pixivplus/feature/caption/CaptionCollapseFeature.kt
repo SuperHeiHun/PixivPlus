@@ -134,6 +134,7 @@ class CaptionCollapseFeature : ConfigurableFeature(
             return
         }
         val action = entry.action.get() ?: createAction(owner, text, entry) ?: return
+        positionAction(text, action)
         action.visibility = View.VISIBLE
         action.text = if (entry.policy.expanded) W.CAPTION_COLLAPSE() else W.CAPTION_EXPAND()
         val lines = if (entry.policy.expanded) Int.MAX_VALUE else CaptionCollapsePolicy.PREVIEW_LINES
@@ -175,9 +176,21 @@ class CaptionCollapseFeature : ConfigurableFeature(
                 update(page, entry)
             }
         }
-        parent.addView(action, parent.indexOfChild(text) + 1)
+        parent.addView(action, CaptionCollapsePolicy.actionIndex(parent.indexOfChild(text), -1,
+            ConfigStoreRegistry.store.get(ConfigKeys.CAPTION_COLLAPSE_POSITION)))
         entry.action = WeakReference(action)
         return action
+    }
+
+    private fun positionAction(text: TextView, action: TextView) {
+        val parent = text.parent as? LinearLayout ?: return
+        if (parent.orientation != LinearLayout.VERTICAL || action.parent !== parent) return
+        val oldIndex = parent.indexOfChild(action)
+        val target = CaptionCollapsePolicy.actionIndex(parent.indexOfChild(text), oldIndex,
+            ConfigStoreRegistry.store.get(ConfigKeys.CAPTION_COLLAPSE_POSITION))
+        if (oldIndex == target) return
+        parent.removeView(action)
+        parent.addView(action, target)
     }
 
     private fun restore(entry: Entry) {
