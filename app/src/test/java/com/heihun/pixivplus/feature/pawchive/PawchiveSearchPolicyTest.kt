@@ -1,0 +1,28 @@
+package com.heihun.pixivplus.feature.pawchive
+
+import java.net.URLEncoder
+import org.junit.Assert.*
+import org.junit.Test
+
+class PawchiveSearchPolicyTest {
+    @Test fun `fanbox subdomain and at name routes extract registration not numeric user ID`() {
+        for (url in listOf("https://official.fanbox.cc/", "https://fanbox.cc/@official", "https://www.fanbox.cc/@official/posts/42", "https://OFFICIAL.fanbox.cc/posts/42?x=1"))
+            assertEquals(url, "official", PawchiveSearchPolicy.registrationName(url))
+    }
+    @Test fun `unrelated ambiguous and deceptive links do not produce registration`() {
+        for (url in listOf("https://api.fanbox.cc/", "https://www.fanbox.cc/", "https://fanbox.cc/creators/find", "https://pixiv.net/fanbox/creator/42", "https://official.fanbox.cc.evil.com/", "https://official.fanbox.cc@evil.com", "https://a.b.fanbox.cc/", "https://fanbox.cc/@bad_name", "https://fanbox.cc:8080/@official"))
+            assertNull(url, PawchiveSearchPolicy.registrationName(url))
+    }
+    @Test fun `comment html and wrapped fanbox links are deduplicated without network calls`() {
+        val jump = "https://www.pixiv.net/jump.php?" + URLEncoder.encode("https://fanbox.cc/@second", "UTF-8")
+        assertEquals(listOf("official", "second"), PawchiveSearchPolicy.registrationNames(
+            "<a href=\"https://official.fanbox.cc/\">FANBOX</a> https://fanbox.cc/@official $jump"))
+        assertTrue(PawchiveSearchPolicy.registrationNames("No FANBOX link").isEmpty())
+    }
+    @Test fun `search encodes chosen exact username or registration and uses verified fanbox filter`() {
+        val name = "作者 & + # /?"
+        assertEquals("https://pawchive.pw/artists?service=fanbox&q=" + URLEncoder.encode(name, "UTF-8"), PawchiveSearchPolicy.searchUrl(name))
+        assertEquals("https://pawchive.pw/artists?service=fanbox&q=official", PawchiveSearchPolicy.searchUrl(" official "))
+        assertNull(PawchiveSearchPolicy.searchUrl(" "))
+    }
+}

@@ -34,6 +34,7 @@ object FeatureRegistry {
         features.add(com.heihun.pixivplus.feature.confirm.InteractionConfirmFeature())
         features.add(com.heihun.pixivplus.feature.reconnect.NetworkReconnectFeature())
         features.add(com.heihun.pixivplus.feature.link.LinkNavigationFeature())
+        features.add(com.heihun.pixivplus.feature.pawchive.PawchiveSearchFeature())
 
         for (feature in features) {
             try {
@@ -53,6 +54,7 @@ object FeatureRegistry {
         watchedKeys.add(ConfigKeys.CAPTION_LINKS_ENABLED)
         watchedKeys.add(ConfigKeys.CAPTION_COLLAPSE_ENABLED)
         watchedKeys.add(ConfigKeys.EXTERNAL_LINK_CONFIRM_ENABLED)
+        watchedKeys.add(ConfigKeys.PAWCHIVE_SEARCH_ENABLED)
         watchedKeys.add(ConfigKeys.FILTER_KEYWORDS)
         watchedKeys.add(ConfigKeys.FILTER_TAGS)
         watchedKeys.add(ConfigKeys.FILTER_AUTHORS)

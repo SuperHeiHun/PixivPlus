@@ -55,6 +55,8 @@ internal object SettingsText {
     val CAPTION_COLLAPSE_HINT = Text("settings.caption_collapse_hint")
     val EXTERNAL_LINK_CONFIRM = Text("settings.external_link_confirm")
     val EXTERNAL_LINK_CONFIRM_HINT = Text("settings.external_link_confirm_hint")
+    val PAWCHIVE_SEARCH = Text("settings.pawchive_search")
+    val PAWCHIVE_SEARCH_HINT = Text("settings.pawchive_search_hint")
     val NOVEL_SAVE_TOGGLE = Text("settings.novel_save_toggle")
     val ILLUST_SAVE_TOGGLE = Text("settings.illust_save_toggle")
     val TRANSLATE = Text("settings.translate")

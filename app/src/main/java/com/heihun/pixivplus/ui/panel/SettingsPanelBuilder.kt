@@ -326,6 +326,9 @@ object SettingsPanelBuilder {
         addRow(card, UiKit.switchRow(activity, S.EXTERNAL_LINK_CONFIRM(), S.EXTERNAL_LINK_CONFIRM_HINT(),
             configValue(ConfigKeys.EXTERNAL_LINK_CONFIRM_ENABLED)
         ) { checked -> putConfig(ConfigKeys.EXTERNAL_LINK_CONFIRM_ENABLED, checked) })
+        addRow(card, UiKit.switchRow(activity, S.PAWCHIVE_SEARCH(), S.PAWCHIVE_SEARCH_HINT(),
+            configValue(ConfigKeys.PAWCHIVE_SEARCH_ENABLED)
+        ) { checked -> putConfig(ConfigKeys.PAWCHIVE_SEARCH_ENABLED, checked) })
         addRow(card, UiKit.switchRow(
             activity,
             S.CAPTION_COLLAPSE(),

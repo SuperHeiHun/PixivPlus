@@ -26,6 +26,7 @@ object ConfigKeys {
     val CAPTION_LINKS_ENABLED = ConfigKey("caption_links_enabled", true, { it.toString() }, { it.toBoolean() })
     val CAPTION_COLLAPSE_ENABLED = ConfigKey("caption_collapse_enabled", false, { it.toString() }, { it.toBoolean() })
     val EXTERNAL_LINK_CONFIRM_ENABLED = ConfigKey("external_link_confirm_enabled", false, { it.toString() }, { it.toBoolean() })
+    val PAWCHIVE_SEARCH_ENABLED = ConfigKey("pawchive_search_enabled", false, { it.toString() }, { it.toBoolean() })
 
     val INTERACTION_CONFIRM_ENABLED = ConfigKey("interaction_confirm_enabled", false, { it.toString() }, { it.toBoolean() })
     val CONFIRM_BOOKMARK_ADD = ConfigKey("confirm_bookmark_add", false, { it.toString() }, { it.toBoolean() })
