@@ -23,12 +23,12 @@ internal object LinkNavigator {
     private val pending = WeakHashMap<Activity, Boolean>()
     fun isDispatching() = bypass.get() == true
 
-    fun dispatch(context: Context, link: CaptionLinks.Link, action: (() -> Unit)? = null) {
+    fun dispatch(context: Context, link: CaptionLinks.Link, isCurrent: () -> Boolean = { true }, action: (() -> Unit)? = null) {
         val activity = DetailPagerResolver.activityOf(context)
         val open = action ?: { openNow(context, link) }
         if (!LinkNavigationPolicy.needsConfirmation(
                 ConfigStoreRegistry.store.get(ConfigKeys.EXTERNAL_LINK_CONFIRM_ENABLED), link)) {
-            approved(open)
+            if (isCurrent()) approved(open)
             return
         }
         if (Looper.myLooper() != Looper.getMainLooper() || activity == null ||
@@ -37,7 +37,7 @@ internal object LinkNavigator {
         pending[activity] = true
         val shown = ConfirmDialog.show(activity, W.EXTERNAL_LINK_TITLE(), W.EXTERNAL_LINK_MESSAGE(link.webUrl),
             onDismiss = { pending.remove(activity) }) {
-            if (ForegroundActivityTracker.isResumed(activity)) approved(open)
+            if (ForegroundActivityTracker.isResumed(activity) && isCurrent()) approved(open)
         }
         if (!shown) pending.remove(activity) // 显示失败不放行。
     }

@@ -13,4 +13,5 @@ object FeatureMenuOrder {
     const val SAVE_PDF = 10210
     const val SAVE_TXT = 10211
     const val RECONNECT = 10300
+    const val PAWCHIVE_SEARCH = 10400
 }

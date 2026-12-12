@@ -22,7 +22,9 @@ Telegram频道：<https://t.me/HeiHun_Sub>
 
 - **原始链接直达**：解包真实 `pixiv.net/jump.php` 中的 HTTP(S) 目标，不再先打开 Pixiv 跳转页。保留目标查询参数和编码；非法或嵌套过深的跳转不打开。
 - **外链打开确认**：在「功能开关 → 外链打开确认」开启，默认关闭。简介／译文链接与宿主网页 `ACTION_VIEW` 共用确认；取消不跳转，Pixiv 用户／插画／小说引用免确认。仅处理网页跳转，不拦截登录回调、内部 Activity 或后台请求。
-- **Pawchive 作者搜索**：在「功能开关 → Pawchive 作者搜索」开启，默认关闭；作者页右上菜单选择「在 Pawchive 搜索作者」。可选当前作者用户名或作者简介 FANBOX 链接中的注册名，支持 `注册名.fanbox.cc` 和 `fanbox.cc/@注册名`，多个注册名逐项选择；没有 FANBOX 链接时仍可按用户名搜索。选定后打开 `pawchive.pw/artists?service=fanbox&q=…`，遵守外链确认开关，不自动下载作者索引或上传 Pixiv 登录凭据。同名结果不保证身份一致。接口核查见 [Pawchive 与 FANBOX](docs/pawchive-fanbox.md)。
+- **Pawchive 作者搜索**：在「功能开关 → Pawchive 作者搜索」开启，默认关闭；作者页或插画页右上菜单选择「在 Pawchive 搜索作者」。可选当前作者用户名或简介 FANBOX 链接中的注册名；插画页读取当前作品作者，并从可用的作者简介与作品简介提取链接，不额外请求作者资料。支持 `注册名.fanbox.cc` 和 `fanbox.cc/@注册名`，多个注册名逐项选择；没有 FANBOX 链接时仍可按作者用户名搜索。选定后打开 `pawchive.pw/artists?service=fanbox&q=…`，遵守外链确认开关；切换作品、关闭功能或离开前台后不重放旧搜索。不自动下载作者索引或上传 Pixiv 登录凭据，同名结果不保证身份一致。接口核查见 [Pawchive 与 FANBOX](docs/pawchive-fanbox.md)。
+
+- **搜索弹窗统一样式**：作者页与插画页复用「保存原图」的单选弹窗组件，统一列表、间距、滚动高度及关闭按钮，保留搜索提示。
 
 ## 1.0.9 更新
 

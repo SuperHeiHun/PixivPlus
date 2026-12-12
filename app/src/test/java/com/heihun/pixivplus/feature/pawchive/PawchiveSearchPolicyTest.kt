@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PawchiveSearchPolicyTest {
+    @Test fun `illust menu only searches visible current positive work in foreground`() {
+        assertTrue(PawchiveSearchPolicy.isCurrentIllust(7, 7, true))
+        assertFalse(PawchiveSearchPolicy.isCurrentIllust(7, 8, true))
+        assertFalse(PawchiveSearchPolicy.isCurrentIllust(7, null, true))
+        assertFalse(PawchiveSearchPolicy.isCurrentIllust(7, 7, false))
+        assertFalse(PawchiveSearchPolicy.isCurrentIllust(0, 0, true))
+    }
     @Test fun `fanbox subdomain and at name routes extract registration not numeric user ID`() {
         for (url in listOf("https://official.fanbox.cc/", "https://fanbox.cc/@official", "https://www.fanbox.cc/@official/posts/42", "https://OFFICIAL.fanbox.cc/posts/42?x=1"))
             assertEquals(url, "official", PawchiveSearchPolicy.registrationName(url))

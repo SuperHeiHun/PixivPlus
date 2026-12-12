@@ -26,6 +26,7 @@ object ChoiceDialog {
         title: String,
         options: List<String>,
         selectedIndex: Int,
+        subtitle: String? = null,
         onSelect: (Int) -> Unit
     ) {
         try {
@@ -49,7 +50,7 @@ object ChoiceDialog {
                 typeface = Md3.medium
             })
             texts.addView(TextView(activity).apply {
-                text = C.SELECT_OPTION()
+                text = subtitle ?: C.SELECT_OPTION()
                 textSize = 13f
                 setTextColor(palette.onSurfaceVariant)
                 setPadding(0, UiKit.dp(activity, 2), 0, 0)

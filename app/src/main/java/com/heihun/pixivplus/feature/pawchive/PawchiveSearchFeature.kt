@@ -3,25 +3,40 @@ package com.heihun.pixivplus.feature.pawchive
 import android.app.Activity
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
 import android.widget.Toast
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.translate.CaptionLinks
+import com.heihun.pixivplus.core.util.DetailPagerResolver
+import com.heihun.pixivplus.core.util.FeatureMenuOrder
 import com.heihun.pixivplus.core.util.ForegroundActivityTracker
+import com.heihun.pixivplus.core.util.MenuHooks
 import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.LinkNavigator
-import com.heihun.pixivplus.ui.UiKit
+import com.heihun.pixivplus.ui.panel.ChoiceDialog
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 从当前作者实体读取名称和简介，点击选择后才把关键词发往外部网站。 */
 class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive 作者搜索", ConfigKeys.PAWCHIVE_SEARCH_ENABLED) {
-    private companion object { const val ID_PAWCHIVE_SEARCH = 0x00f60001 }
+    private val fragments = WeakHashMap<Any, Unit>()
+    private companion object {
+        const val ID_PAWCHIVE_SEARCH = 0x00f60001
+        val ILLUST_ACTIVITIES = setOf(
+            "jp.pxv.android.feature.illustviewer.detail.IllustDetailSingleActivity",
+            "jp.pxv.android.feature.illustviewer.detail.IllustDetailPagerActivity"
+        )
+    }
     override fun hook(host: Host) {
         if (host.versionName != "6.192.1") return
+        hookIllustMenu(host)
         val clazz = ReflectUtil.loadClass(host.classLoader,
             "jp.pxv.android.feature.userprofile.activity.UserProfileActivity") ?: return
         for (name in listOf("onCreateOptionsMenu", "onPrepareOptionsMenu")) {
@@ -30,7 +45,7 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive �
                 override fun afterHookedMethod(param: MethodHookParam) {
                     if (param.hasThrowable()) return
                     val menu = param.args[0] as? Menu ?: return
-                    val item = menu.findItem(ID_PAWCHIVE_SEARCH) ?: menu.add(Menu.NONE, ID_PAWCHIVE_SEARCH, 10400, W.PAWCHIVE_SEARCH())
+                    val item = menu.findItem(ID_PAWCHIVE_SEARCH) ?: menu.add(Menu.NONE, ID_PAWCHIVE_SEARCH, FeatureMenuOrder.PAWCHIVE_SEARCH, W.PAWCHIVE_SEARCH())
                     item.title = W.PAWCHIVE_SEARCH()
                     item.isVisible = isEnabled(ConfigStoreRegistry.store)
                     item.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
@@ -46,6 +61,65 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive �
                 if (isEnabled(ConfigStoreRegistry.store)) show(activity)
             }
         })
+    }
+
+    override fun onConfigChanged(host: Host) { fragments.keys.toList().forEach(::addIllustMenu) }
+    override fun onLanguageChanged(host: Host) { onConfigChanged(host) }
+
+    private fun hookIllustMenu(host: Host) {
+        val clazz = sequenceOf("a44", "defpackage.a44")
+            .mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }.firstOrNull() ?: return
+        if (ReflectUtil.findField(clazz, "L")?.type?.name != "jp.pxv.android.domain.commonentity.PixivIllust") return
+        val create = ReflectUtil.findMethod(clazz, "onViewCreated", View::class.java, android.os.Bundle::class.java) ?: return
+        val callback = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: MethodHookParam) {
+                if (param.hasThrowable()) return
+                fragments[param.thisObject] = Unit
+                addIllustMenu(param.thisObject)
+            }
+        }
+        XposedBridge.hookMethod(create, callback)
+        ReflectUtil.findMethod(clazz, "B")?.let { XposedBridge.hookMethod(it, callback) }
+    }
+
+    private fun addIllustMenu(fragment: Any) {
+        val root = ReflectUtil.invoke(fragment, ReflectUtil.findMethod(fragment.javaClass, "getView")) as? View ?: return
+        val activity = DetailPagerResolver.activityOf(root.context) ?: return
+        if (activity.javaClass.name !in ILLUST_ACTIVITIES) return
+        val toolbar = ReflectUtil.readField(ReflectUtil.readField(fragment, "I"), "o") as? View ?: return
+        val menu = MenuHooks.readMenu(toolbar) ?: return
+        MenuHooks.ensureItem(menu, ID_PAWCHIVE_SEARCH, FeatureMenuOrder.PAWCHIVE_SEARCH, W.PAWCHIVE_SEARCH())
+        val ref = WeakReference(fragment)
+        menu.findItem(ID_PAWCHIVE_SEARCH)?.apply {
+            isVisible = isEnabled(ConfigStoreRegistry.store)
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+            setOnMenuItemClickListener {
+                val page = ref.get()
+                val work = page?.let { currentIllust(it, activity) }
+                val user = work?.let { ReflectUtil.readField(it, "user") }
+                val workId = work?.let { ReflectUtil.readField(it, "id") as? Long }
+                if (isEnabled(ConfigStoreRegistry.store) && workId != null && user != null) {
+                    show(activity, user, ReflectUtil.readField(work, "caption") as? String ?: "") {
+                        ref.get()?.let { currentIllust(it, activity) }
+                            ?.takeIf { ReflectUtil.readField(it, "id") == workId }
+                            ?.let { ReflectUtil.readField(it, "user") }
+                    }
+                } else if (isEnabled(ConfigStoreRegistry.store)) {
+                    Toast.makeText(activity, W.PAWCHIVE_USER_UNAVAILABLE(), Toast.LENGTH_LONG).show()
+                }
+                true
+            }
+        }
+    }
+
+    private fun currentIllust(fragment: Any, activity: Activity): Any? {
+        val work = ReflectUtil.readField(fragment, "L") ?: return null
+        if (work.javaClass.name != "jp.pxv.android.domain.commonentity.PixivIllust") return null
+        val id = ReflectUtil.readField(work, "id") as? Long ?: return null
+        val root = ReflectUtil.invoke(fragment, ReflectUtil.findMethod(fragment.javaClass, "getView")) as? View ?: return null
+        val visible = ReflectUtil.invoke(fragment, ReflectUtil.findMethod(fragment.javaClass, "getUserVisibleHint")) == true
+        return work.takeIf { PawchiveSearchPolicy.isCurrentIllust(id, DetailPagerResolver.currentIllustId(activity),
+            visible && root.isAttachedToWindow && root.isShown && ForegroundActivityTracker.isResumed(activity)) }
     }
 
     private fun currentUser(activity: Activity): Any? {
@@ -64,29 +138,30 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive �
             Toast.makeText(activity, W.PAWCHIVE_USER_UNAVAILABLE(), Toast.LENGTH_LONG).show()
             return
         }
+        show(activity, user, "") { currentUser(activity) }
+    }
+
+    private fun show(activity: Activity, user: Any, caption: String, current: () -> Any?) {
+        if (user.javaClass.name != "jp.pxv.android.domain.commonentity.PixivUser") return
         val id = ReflectUtil.readField(user, "id")
         val name = ReflectUtil.readField(user, "name") as? String
-        val names = PawchiveSearchPolicy.registrationNames(ReflectUtil.readField(user, "comment") as? String ?: "")
-        val dialog = UiKit.dialog(activity)
-        val root = UiKit.dialogSurface(activity)
-        root.addView(UiKit.dialogHeader(activity, W.PAWCHIVE_SEARCH(), W.PAWCHIVE_SEARCH_HINT()) {
-            UiKit.dismissAnimated(dialog, root)
-        })
-        fun add(label: String, query: String) {
-            root.addView(UiKit.buttonRow(activity, label) {
-                val url = PawchiveSearchPolicy.searchUrl(query) ?: return@buttonRow
-                if (!isEnabled(ConfigStoreRegistry.store) || !ForegroundActivityTracker.isResumed(activity) ||
-                    ReflectUtil.readField(currentUser(activity), "id") != id) return@buttonRow
-                UiKit.dismissAnimated(dialog, root)
-                CaptionLinks.fromUrl(url, 0, url.length)?.let { LinkNavigator.dispatch(activity, it) }
-            })
+        val names = (PawchiveSearchPolicy.registrationNames(ReflectUtil.readField(user, "comment") as? String ?: "") +
+            PawchiveSearchPolicy.registrationNames(caption)).distinct().take(20)
+        fun valid() = isEnabled(ConfigStoreRegistry.store) && ForegroundActivityTracker.isResumed(activity) &&
+            id is Long && id > 0 && ReflectUtil.readField(current(), "id") == id
+        val choices = ArrayList<Pair<String, String>>()
+        if (!name.isNullOrBlank()) choices.add(W.PAWCHIVE_BY_USERNAME(name) to name)
+        for (registration in names) choices.add(W.PAWCHIVE_BY_REGISTRATION(registration) to registration)
+        if (choices.isEmpty()) {
+            Toast.makeText(activity, W.PAWCHIVE_USER_UNAVAILABLE(), Toast.LENGTH_LONG).show()
+            return
         }
-        if (!name.isNullOrBlank()) add(W.PAWCHIVE_BY_USERNAME(name), name)
-        for (registration in names) add(W.PAWCHIVE_BY_REGISTRATION(registration), registration)
-        if (names.isEmpty()) root.addView(UiKit.infoRow(activity, W.PAWCHIVE_FANBOX_LABEL(), W.PAWCHIVE_NO_FANBOX()))
-        dialog.setContentView(root)
-        dialog.show()
-        UiKit.applyDialogWidth(dialog, 0.9f, 460)
-        UiKit.animateDialogIn(root)
+        val hint = W.PAWCHIVE_SEARCH_HINT() + if (names.isEmpty()) "\n" + W.PAWCHIVE_NO_FANBOX() else ""
+        val selected = AtomicBoolean(false)
+        ChoiceDialog.show(activity, W.PAWCHIVE_SEARCH(), choices.map { it.first }, -1, subtitle = hint) { index ->
+            if (!valid() || !selected.compareAndSet(false, true)) return@show
+            val url = PawchiveSearchPolicy.searchUrl(choices[index].second) ?: return@show
+            CaptionLinks.fromUrl(url, 0, url.length)?.let { LinkNavigator.dispatch(activity, it, isCurrent = ::valid) }
+        }
     }
 }

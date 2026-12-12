@@ -6,6 +6,8 @@ import java.net.URLEncoder
 import java.util.Locale
 
 internal object PawchiveSearchPolicy {
+    fun isCurrentIllust(expected: Long, current: Long?, visibleForeground: Boolean) =
+        expected > 0 && expected == current && visibleForeground
     private val creatorName = Regex("[a-zA-Z0-9][a-zA-Z0-9-]{0,62}")
     private val urlPattern = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
 
