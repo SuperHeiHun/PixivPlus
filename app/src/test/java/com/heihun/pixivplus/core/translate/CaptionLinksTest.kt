@@ -138,8 +138,35 @@ class CaptionLinksTest {
     @Test fun `uppercase web schemes are clickable and zero or overflowing plain ids are ignored`() {
         assertEquals("pixiv://illusts/123", CaptionLinks.find("HTTPS://WWW.PIXIV.NET/artworks/123").single().deepLink)
         assertTrue(CaptionLinks.find("illust/0 novel/999999999999999999999999999999").isEmpty())
-        assertTrue(CaptionLinks.find("evilpixiv.net/novel/show.php?id=123").isEmpty())
-        assertTrue(CaptionLinks.find("evilpixiv.net/artworks/123 example.com/users/42").isEmpty())
+        assertEquals("https://evilpixiv.net/novel/show.php?id=123", CaptionLinks.find("evilpixiv.net/novel/show.php?id=123").single().deepLink)
+        assertEquals(listOf("https://evilpixiv.net/artworks/123", "https://example.com/users/42"),
+            CaptionLinks.find("evilpixiv.net/artworks/123 example.com/users/42").map { it.deepLink })
         assertEquals("pixiv://illusts/42", CaptionLinks.find("pixiv://illusts/42").single().deepLink)
+    }
+
+    @Test fun `bare domains paths queries and balanced punctuation default to https with original ranges`() {
+        val text = "FANBOX: erosenro.fanbox.cc/。 www.example.com/a(b)?q=a%2Fb&x=1。 example.org."
+        val links = CaptionLinks.find(text)
+        assertEquals(listOf("https://erosenro.fanbox.cc/", "https://www.example.com/a(b)?q=a%2Fb&x=1", "https://example.org"), links.map { it.webUrl })
+        assertEquals(listOf("erosenro.fanbox.cc/", "www.example.com/a(b)?q=a%2Fb&x=1", "example.org"),
+            links.map { text.substring(it.start, it.end) })
+        assertEquals("https://example.com:8443/path#part", CaptionLinks.fromUrl("example.com:8443/path#part", 0, 5)!!.webUrl)
+    }
+
+    @Test fun `bare domains never extract emails unsupported schemes invalid hosts or path fragments`() {
+        for (text in listOf("user@example.com", "mailto:user@example.com", "ftp://example.com/path", "file:///example.com/path",
+            "folder/example.com/path", "bad_name.example.com", "-bad.example.com", "example.com_bad", "version 1.2.3", "localhost/path")) {
+            assertTrue(text, CaptionLinks.find(text).isEmpty())
+        }
+        for (url in listOf("user@example.com", "ftp://example.com/path", "example.com:99999/path", "bad_name.example.com")) {
+            assertNull(url, CaptionLinks.fromUrl(url, 0, 5))
+        }
+    }
+
+    @Test fun `bare pixiv domains keep deep links and full web urls are never duplicated`() {
+        assertEquals("pixiv://users/42", CaptionLinks.find("www.pixiv.net/users/42").single().deepLink)
+        assertEquals("pixiv://illusts/123", CaptionLinks.find("pixiv.net/artworks/123").single().deepLink)
+        assertEquals("pixiv://novels/77", CaptionLinks.find("pixiv.net/novel/show.php?id=77&x=1").single().deepLink)
+        assertEquals(1, CaptionLinks.find("https://erosenro.fanbox.cc/posts/13064678").size)
     }
 }

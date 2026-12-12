@@ -5,6 +5,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PawchiveSearchPolicyTest {
+    @Test fun `fanbox registration without scheme is searchable but email is not`() {
+        assertEquals("erosenro", PawchiveSearchPolicy.registrationName("erosenro.fanbox.cc/"))
+        assertEquals(listOf("erosenro"), PawchiveSearchPolicy.registrationNames("FANBOX: erosenro.fanbox.cc/posts/13064678。"))
+        assertTrue(PawchiveSearchPolicy.registrationNames("user@erosenro.fanbox.cc").isEmpty())
+    }
     @Test fun `illust menu only searches visible current positive work in foreground`() {
         assertTrue(PawchiveSearchPolicy.isCurrentIllust(7, 7, true))
         assertFalse(PawchiveSearchPolicy.isCurrentIllust(7, 8, true))

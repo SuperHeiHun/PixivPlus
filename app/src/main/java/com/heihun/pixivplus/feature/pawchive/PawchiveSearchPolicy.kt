@@ -9,7 +9,6 @@ internal object PawchiveSearchPolicy {
     fun isCurrentIllust(expected: Long, current: Long?, visibleForeground: Boolean) =
         expected > 0 && expected == current && visibleForeground
     private val creatorName = Regex("[a-zA-Z0-9][a-zA-Z0-9-]{0,62}")
-    private val urlPattern = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
 
     fun registrationName(value: String): String? {
         val link = CaptionLinks.fromUrl(value, 0, value.length.coerceAtLeast(1)) ?: return null
@@ -26,8 +25,8 @@ internal object PawchiveSearchPolicy {
 
     fun registrationNames(comment: String): List<String> {
         if (comment.length > 128 * 1024) return emptyList()
-        return urlPattern.findAll(comment.replace("&amp;", "&"))
-            .mapNotNull { registrationName(it.value.trimEnd('.', ',', '。', '、', ')', '）')) }
+        return CaptionLinks.find(comment.replace("&amp;", "&")).asSequence()
+            .mapNotNull { registrationName(it.webUrl) }
             .distinct().take(20).toList()
     }
 
