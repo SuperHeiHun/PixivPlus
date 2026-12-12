@@ -4,6 +4,8 @@ import android.app.Activity
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
 import android.widget.Toast
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.config.ConfigKeys
@@ -16,6 +18,7 @@ import com.heihun.pixivplus.core.util.MenuHooks
 import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
+import com.heihun.pixivplus.ui.CaptionLinkifier
 import com.heihun.pixivplus.ui.LinkNavigator
 import com.heihun.pixivplus.ui.panel.ChoiceDialog
 import de.robv.android.xposed.XC_MethodHook
@@ -98,8 +101,10 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive ä
                 val work = page?.let { currentIllust(it, activity) }
                 val user = work?.let { ReflectUtil.readField(it, "user") }
                 val workId = work?.let { ReflectUtil.readField(it, "id") as? Long }
-                if (isEnabled(ConfigStoreRegistry.store) && workId != null && user != null) {
-                    show(activity, user, ReflectUtil.readField(work, "caption") as? String ?: "") {
+                if (isEnabled(ConfigStoreRegistry.store) && page != null && workId != null && user != null) {
+                    val captionSources = listOfNotNull(ReflectUtil.readField(work, "caption") as? String) +
+                        renderedCaptionSources(page, workId)
+                    show(activity, user, captionSources) {
                         ref.get()?.let { currentIllust(it, activity) }
                             ?.takeIf { ReflectUtil.readField(it, "id") == workId }
                             ?.let { ReflectUtil.readField(it, "user") }
@@ -110,6 +115,27 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive ä
                 true
             }
         }
+    }
+
+    private fun renderedCaptionSources(fragment: Any, workId: Long): List<String> {
+        val root = ReflectUtil.invoke(fragment, ReflectUtil.findMethod(fragment.javaClass, "getView")) as? View ?: return emptyList()
+        val result = ArrayList<String>()
+        fun collect(view: View) {
+            if (view.javaClass.name == "jp.pxv.android.feature.component.androidview.DetailCaptionAndTagsView") {
+                val entity = ReflectUtil.readField(view, "f")
+                if (entity?.javaClass?.name != "jp.pxv.android.domain.commonentity.PixivIllust" ||
+                    !PawchiveSearchPolicy.isCurrentIllust(workId, ReflectUtil.readField(entity, "id") as? Long,
+                        view.isAttachedToWindow && view.isShown)) return
+                val id = view.resources.getIdentifier("caption_text_view", "id", Host.PACKAGE)
+                val text = (if (id != 0) view.findViewById<TextView>(id) else null)
+                    ?: ReflectUtil.readField(ReflectUtil.readField(view, "e"), "e") as? TextView ?: return
+                result.addAll(CaptionLinkifier.currentSources(text))
+                return
+            }
+            if (view is ViewGroup) for (index in 0 until view.childCount) collect(view.getChildAt(index))
+        }
+        collect(root)
+        return result
     }
 
     private fun currentIllust(fragment: Any, activity: Activity): Any? {
@@ -138,15 +164,15 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive ä
             Toast.makeText(activity, W.PAWCHIVE_USER_UNAVAILABLE(), Toast.LENGTH_LONG).show()
             return
         }
-        show(activity, user, "") { currentUser(activity) }
+        show(activity, user, emptyList()) { currentUser(activity) }
     }
 
-    private fun show(activity: Activity, user: Any, caption: String, current: () -> Any?) {
+    private fun show(activity: Activity, user: Any, captionSources: List<String>, current: () -> Any?) {
         if (user.javaClass.name != "jp.pxv.android.domain.commonentity.PixivUser") return
         val id = ReflectUtil.readField(user, "id")
         val name = ReflectUtil.readField(user, "name") as? String
-        val names = (PawchiveSearchPolicy.registrationNames(ReflectUtil.readField(user, "comment") as? String ?: "") +
-            PawchiveSearchPolicy.registrationNames(caption)).distinct().take(20)
+        val names = PawchiveSearchPolicy.registrationNamesFromSources(
+            listOfNotNull(ReflectUtil.readField(user, "comment") as? String) + captionSources)
         fun valid() = isEnabled(ConfigStoreRegistry.store) && ForegroundActivityTracker.isResumed(activity) &&
             id is Long && id > 0 && ReflectUtil.readField(current(), "id") == id
         val choices = ArrayList<Pair<String, String>>()

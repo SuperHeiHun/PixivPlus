@@ -31,6 +31,9 @@ internal object PawchiveSearchPolicy {
             .distinct().take(20).toList()
     }
 
+    fun registrationNamesFromSources(sources: List<String>): List<String> =
+        sources.asSequence().flatMap { registrationNames(it).asSequence() }.distinct().take(20).toList()
+
     fun searchUrl(query: String): String? {
         val trimmed = query.trim().takeIf { it.isNotEmpty() && it.length <= 200 } ?: return null
         return "https://pawchive.pw/artists?service=fanbox&q=" + URLEncoder.encode(trimmed, "UTF-8")

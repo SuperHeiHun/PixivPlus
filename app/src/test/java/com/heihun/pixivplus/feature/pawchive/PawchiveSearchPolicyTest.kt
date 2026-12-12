@@ -16,6 +16,17 @@ class PawchiveSearchPolicyTest {
         for (url in listOf("https://official.fanbox.cc/", "https://fanbox.cc/@official", "https://www.fanbox.cc/@official/posts/42", "https://OFFICIAL.fanbox.cc/posts/42?x=1"))
             assertEquals(url, "official", PawchiveSearchPolicy.registrationName(url))
     }
+    @Test fun `screenshot fanbox third level registration is recognized with root and post urls`() {
+        assertEquals("erosenro", PawchiveSearchPolicy.registrationName("https://erosenro.fanbox.cc/"))
+        assertEquals(listOf("erosenro"), PawchiveSearchPolicy.registrationNames(
+            "2K60: https://erosenro.fanbox.cc/posts/13064678\nFANBOX: https://erosenro.fanbox.cc/\nX: twitter/ErosEnro"))
+    }
+    @Test fun `restored displayed caption supplies registration when entity caption is empty`() {
+        val restored = "FANBOX: https://erosenro.fanbox.cc/"
+        val html = "<a href=\"https://erosenro.fanbox.cc/\">FANBOX</a>"
+        assertEquals(listOf("erosenro"), PawchiveSearchPolicy.registrationNamesFromSources(listOf("", restored, html)))
+        assertEquals(listOf("erosenro"), PawchiveSearchPolicy.registrationNamesFromSources(listOf("FANBOX", html)))
+    }
     @Test fun `unrelated ambiguous and deceptive links do not produce registration`() {
         for (url in listOf("https://api.fanbox.cc/", "https://www.fanbox.cc/", "https://fanbox.cc/creators/find", "https://pixiv.net/fanbox/creator/42", "https://official.fanbox.cc.evil.com/", "https://official.fanbox.cc@evil.com", "https://a.b.fanbox.cc/", "https://fanbox.cc/@bad_name", "https://fanbox.cc:8080/@official"))
             assertNull(url, PawchiveSearchPolicy.registrationName(url))
