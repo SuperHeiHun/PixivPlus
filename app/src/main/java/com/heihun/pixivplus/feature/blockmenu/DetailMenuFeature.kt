@@ -485,6 +485,12 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
             W.MUTE_NAME_NOTE(fallbackName)
         }
         ConfirmDialog.show(activity, W.MUTE_CURRENT_CREATOR(), message, W.MUTE()) {
+            if (authorId != null) {
+                val info = snapshot?.let { com.heihun.pixivplus.core.net.PayloadProcessor.lookupWork(it.id) }
+                com.heihun.pixivplus.core.db.AuthorProfiles.remember(
+                    com.heihun.pixivplus.core.db.AuthorProfileDao.Profile(authorId, fallbackName,
+                        snapshot?.authorAccount, info?.avatarUrl))
+            }
             val current = ConfigStoreRegistry.store.get(ConfigKeys.FILTER_AUTHORS)
             ConfigStoreRegistry.store.put(ConfigKeys.FILTER_AUTHORS, RuleAppender.append(current, listOf(rule)))
             toast(activity, if (authorId != null) W.MUTED_UID(authorId) else W.MUTED_CREATOR(fallbackName))

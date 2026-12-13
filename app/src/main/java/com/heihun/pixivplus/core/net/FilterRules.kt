@@ -11,8 +11,10 @@ class FilterRules(
 
     val hasRules: Boolean = keywords.isNotEmpty() || tags.isNotEmpty() || authors.isNotEmpty()
 
-    fun matches(item: JSONObject): Boolean {
+    fun matches(item: JSONObject, previewAuthorId: Long? = null): Boolean {
         if (!hasRules) return false
+        val model = item.optJSONObject("app_model")
+        if (model != null && matches(model, previewAuthorId)) return true
         try {
             if (keywords.isNotEmpty()) {
                 val title = item.optString("title")
@@ -33,16 +35,27 @@ class FilterRules(
                     }
                 }
             }
+            if (matchesAuthor(item, previewAuthorId)) return true
+        } catch (_: Throwable) {
+        }
+        return false
+    }
+
+    fun matchesAuthor(item: JSONObject, previewAuthorId: Long? = null): Boolean {
+        try {
             if (authors.isNotEmpty()) {
-                val user = item.optJSONObject("user")
+                val model = item.optJSONObject("app_model") ?: item
+                val user = item.optJSONObject("user") ?: model.optJSONObject("user")
                 // 纯数字规则按作者 UID 精确匹配，避免误伤昵称里的数字。
                 val uid = user?.optLong("id", 0L)?.takeIf { it > 0L }
                     ?: item.optLong("user_id", 0L).takeIf { it > 0L }
+                    ?: model.optLong("user_id", 0L).takeIf { it > 0L }
                     ?: 0L
                 val uidText = if (uid > 0L) uid.toString() else ""
+                if (uid > 0L && uid == previewAuthorId) return false
                 val name = user?.optString("name").orEmpty()
                 val account = user?.optString("account").orEmpty()
-                val flatName = item.optString("user_name")
+                val flatName = item.optString("user_name").ifEmpty { model.optString("user_name") }
                 if (authors.any { rule ->
                         if (rule.all { it.isDigit() }) {
                             uidText.isNotEmpty() && uidText == rule
@@ -59,13 +72,13 @@ class FilterRules(
         return false
     }
 
-    fun matchesContent(content: JSONObject): Boolean {
+    fun matchesContent(content: JSONObject, previewAuthorId: Long? = null): Boolean {
         if (!hasRules) return false
         val thumbnails = content.optJSONArray("thumbnails")
-        if (thumbnails == null) return matches(content)
+        if (thumbnails == null) return matches(content, previewAuthorId)
         for (index in 0 until thumbnails.length()) {
             val thumbnail = thumbnails.optJSONObject(index) ?: continue
-            if (matches(thumbnail)) return true
+            if (matches(thumbnail, previewAuthorId)) return true
         }
         return false
     }

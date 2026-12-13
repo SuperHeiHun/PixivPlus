@@ -146,7 +146,8 @@ object ApiHooks {
                     val reader = param.result as? Reader ?: return
                     val text = readAll(reader) ?: return
                     trace(charStreamCalls, "charStream", text)
-                    val output = PayloadProcessor.process(text) ?: text
+                    val output = PayloadProcessor.process(text,
+                        com.heihun.pixivplus.feature.filter.AuthorPreview.responseAuthor(param.thisObject)) ?: text
                     param.result = StringReader(output)
                 }
             })
@@ -161,7 +162,8 @@ object ApiHooks {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val original = param.result as? String ?: return
                     trace(stringCalls, "string", original)
-                    val output = PayloadProcessor.process(original) ?: return
+                    val output = PayloadProcessor.process(original,
+                        com.heihun.pixivplus.feature.filter.AuthorPreview.responseAuthor(param.thisObject)) ?: return
                     param.result = output
                 }
             })
@@ -183,7 +185,8 @@ object ApiHooks {
                         return
                     }
                     if (!text.trimStart().startsWith("{") && !text.trimStart().startsWith("[")) return
-                    val output = PayloadProcessor.process(text) ?: return
+                    val output = PayloadProcessor.process(text,
+                        com.heihun.pixivplus.feature.filter.AuthorPreview.responseAuthor(param.thisObject)) ?: return
                     param.result = output.toByteArray(charset)
                 }
             })

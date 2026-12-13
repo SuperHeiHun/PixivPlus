@@ -685,13 +685,9 @@ object SettingsPanelBuilder {
         )
         addRow(
             card,
-            filterRow(
-                activity,
-                card,
-                C.AUTHORS(),
-                ConfigKeys.FILTER_AUTHORS,
-                S.SAMPLE_CREATORS()
-            )
+            UiKit.selectRow(activity, S.AUTHOR_BLACKLIST(), filterSummary(configText(ConfigKeys.FILTER_AUTHORS))) {
+                AuthorBlacklistDialog.show(activity) { renderFilterCard(activity, card) }
+            }
         )
         addRow(
             card,

@@ -86,7 +86,7 @@ object PayloadProcessor {
 
     fun workIndexSize(): Int = workIndex.size
 
-    fun process(text: String): String? {
+    fun process(text: String, previewAuthorId: Long? = null): String? {
         if (text.isEmpty()) return null
         val needFilter = rules.hasRules && (
             text.contains("\"$LIST_KEY_ILLUSTS\"") ||
@@ -104,6 +104,7 @@ object PayloadProcessor {
         if (!needFilter && !needHistory && !needPremium && !needIndex) {
             return try {
                 val root = parseRoot(text) ?: return null
+                collectBlockedAuthors(root)
                 // 无标记负载只做简介注入检查；仅在实际改写时计数，保持「已处理」语义与测试契约一致。
                 val fixed = fixDetailCaptionInRoot(root)
                 if (!fixed) return null
@@ -118,8 +119,9 @@ object PayloadProcessor {
         return try {
             val root = parseRoot(text) ?: return null
             var changed = false
+            collectBlockedAuthors(root)
             if (needFilter) {
-                changed = filterTree(root) || changed
+                changed = filterTree(root, previewAuthorId) || changed
             }
             if (needIndex) {
                 indexWorks(root)
@@ -186,7 +188,7 @@ object PayloadProcessor {
         return if (trimmed.startsWith("[")) JSONArray(text) else JSONObject(text)
     }
 
-    private fun filterTree(node: Any): Boolean {
+    private fun filterTree(node: Any, previewAuthorId: Long?): Boolean {
         var changed = false
         when (node) {
             is JSONObject -> {
@@ -195,16 +197,16 @@ object PayloadProcessor {
                     val key = keys.next()
                     val value = node.opt(key)
                     if (value is JSONArray && isListKey(key)) {
-                        changed = filterArray(value) || changed
+                        changed = filterArray(value, previewAuthorId) || changed
                     } else if (value != null) {
-                        changed = filterTree(value) || changed
+                        changed = filterTree(value, previewAuthorId) || changed
                     }
                 }
             }
             is JSONArray -> {
                 for (index in 0 until node.length()) {
                     val value = node.opt(index)
-                    if (value != null) changed = filterTree(value) || changed
+                    if (value != null) changed = filterTree(value, previewAuthorId) || changed
                 }
             }
         }
@@ -215,12 +217,12 @@ object PayloadProcessor {
         return key == LIST_KEY_ILLUSTS || key == LIST_KEY_NOVELS || key == LIST_KEY_CONTENTS
     }
 
-    private fun filterArray(array: JSONArray): Boolean {
+    private fun filterArray(array: JSONArray, previewAuthorId: Long?): Boolean {
         var changed = false
         var index = array.length() - 1
         while (index >= 0) {
             val item = array.opt(index)
-            if (item is JSONObject && matchesItem(item)) {
+            if (item is JSONObject && matchesItem(item, previewAuthorId)) {
                 array.remove(index)
                 changed = true
                 filteredCount.incrementAndGet()
@@ -233,9 +235,33 @@ object PayloadProcessor {
         return changed
     }
 
-    private fun matchesItem(item: JSONObject): Boolean {
-        if (item.has("thumbnails")) return rules.matchesContent(item)
-        return rules.matches(item)
+    private fun matchesItem(item: JSONObject, previewAuthorId: Long?): Boolean {
+        if (item.has("thumbnails")) return rules.matchesContent(item, previewAuthorId)
+        return rules.matches(item, previewAuthorId)
+    }
+
+    /** 只提取被屏蔽作者的资料，不把被过滤作品完整索引到历史缓存。 */
+    private fun collectBlockedAuthors(node: Any) {
+        if (rules.authors.isEmpty()) return
+        when (node) {
+            is JSONObject -> {
+                if (rules.matchesAuthor(node)) {
+                    val model = node.optJSONObject("app_model") ?: node
+                    val user = node.optJSONObject("user") ?: model.optJSONObject("user")
+                    val id = user?.optLong("id")?.takeIf { it > 0 } ?: node.optLong("user_id").takeIf { it > 0 }
+                        ?: model.optLong("user_id").takeIf { it > 0 }
+                    if (id != null) com.heihun.pixivplus.core.db.AuthorProfiles.remember(
+                        com.heihun.pixivplus.core.db.AuthorProfileDao.Profile(id,
+                            user?.optString("name")?.ifBlank { null } ?: node.optString("user_name").ifBlank { null }
+                                ?: model.optString("user_name").ifBlank { null },
+                            user?.optString("account")?.ifBlank { null },
+                            user?.optJSONObject("profile_image_urls")?.optString("medium")?.ifBlank { null }))
+                }
+                val keys = node.keys()
+                while (keys.hasNext()) node.opt(keys.next())?.let { collectBlockedAuthors(it) }
+            }
+            is JSONArray -> for (index in 0 until node.length()) node.opt(index)?.let { collectBlockedAuthors(it) }
+        }
     }
 
     private fun forcePremium(node: Any): Boolean {

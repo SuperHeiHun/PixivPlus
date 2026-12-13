@@ -10,15 +10,24 @@ class AuthorProfileDao(private val database: LocalDatabase) {
         val name: String?,
         val account: String?,
         val avatarUrl: String?
-    )
+    ) {
+        fun merge(previous: Profile?): Profile {
+            val old = previous?.takeIf { it.authorId == authorId }
+            return copy(name = name?.takeIf { it.isNotBlank() } ?: old?.name,
+                account = account?.takeIf { it.isNotBlank() } ?: old?.account,
+                avatarUrl = avatarUrl?.takeIf { it.isNotBlank() } ?: old?.avatarUrl)
+        }
+    }
 
-    fun upsert(profile: Profile): Boolean {
+    @Synchronized fun upsert(profile: Profile): Boolean {
+        if (profile.authorId <= 0) return false
         return try {
+            val merged = profile.merge(query(listOf(profile.authorId))[profile.authorId])
             val values = ContentValues().apply {
                 put("author_id", profile.authorId)
-                put("name", profile.name)
-                put("account", profile.account)
-                put("avatar_url", profile.avatarUrl)
+                put("name", merged.name)
+                put("account", merged.account)
+                put("avatar_url", merged.avatarUrl)
                 put("updated_at", System.currentTimeMillis())
             }
             database.writable().replace(LocalDatabase.AUTHOR_PROFILE_TABLE, null, values) > 0
