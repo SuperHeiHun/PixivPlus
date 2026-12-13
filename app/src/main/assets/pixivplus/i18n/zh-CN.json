@@ -647,6 +647,7 @@
     "settings.caption_collapse_top": "简介最上方",
     "settings.caption_collapse_bottom": "简介最下方",
     "settings.caption_collapse_lines": "简介收起行数",
+    "settings.caption_collapse_settings": "简介收起设置",
     "settings.caption_collapse_lines_hint": "设置收起时显示的行数（1～100），默认 5 行。按实际排版计算，只有超过设定行数的插画简介才收起；保存后立即生效，不截断正文或修改链接。",
     "settings.caption_collapse_lines_value": "%1$s 行",
     "settings.caption_collapse_lines_reset": "恢复 5 行",

@@ -334,24 +334,11 @@ object SettingsPanelBuilder {
             S.CAPTION_COLLAPSE(),
             S.CAPTION_COLLAPSE_HINT(),
             configValue(ConfigKeys.CAPTION_COLLAPSE_ENABLED),
-            actionLabel = if (configText(ConfigKeys.CAPTION_COLLAPSE_POSITION) == "top")
-                S.CAPTION_COLLAPSE_TOP() else S.CAPTION_COLLAPSE_BOTTOM(),
-            onAction = { entry -> CaptionCollapsePositionPanel.show(activity) {
-                entry.text = if (configText(ConfigKeys.CAPTION_COLLAPSE_POSITION) == "top")
-                    S.CAPTION_COLLAPSE_TOP() else S.CAPTION_COLLAPSE_BOTTOM()
+            actionLabel = captionCollapseSummary(),
+            onAction = { entry -> CaptionCollapseSettingsDialog.show(activity) {
+                entry.text = captionCollapseSummary()
             } }
         ) { checked -> putConfig(ConfigKeys.CAPTION_COLLAPSE_ENABLED, checked) })
-        val captionLinesRow = UiKit.selectRow(activity, S.CAPTION_COLLAPSE_LINES(),
-            S.CAPTION_COLLAPSE_LINES_VALUE(configText(ConfigKeys.CAPTION_COLLAPSE_LINES))) { }
-        captionLinesRow.setOnClickListener {
-            CaptionCollapseLinesDialog.show(activity, configText(ConfigKeys.CAPTION_COLLAPSE_LINES)) { value ->
-                putConfig(ConfigKeys.CAPTION_COLLAPSE_LINES, value)
-                // 保留开关行内的位置入口，行数独立配置。
-                val texts = (captionLinesRow as? ViewGroup)?.getChildAt(0) as? ViewGroup
-                (texts?.getChildAt(1) as? TextView)?.text = S.CAPTION_COLLAPSE_LINES_VALUE(value)
-            }
-        }
-        addRow(card, captionLinesRow)
         addRow(card, UiKit.switchRow(
             activity,
             S.NOVEL_SAVE(),
@@ -499,6 +486,12 @@ object SettingsPanelBuilder {
         val enabled = configValue(ConfigKeys.NOVEL_SAVE_ENABLED)
         val folder = if (configText(ConfigKeys.NOVEL_SAVE_FOLDER_URI).isBlank()) D.DEFAULT_LOCATION() else S.FOLDER_SET_SHORT()
         return if (enabled) "$folder · PDF / TXT" else C.DISABLED()
+    }
+
+    private fun captionCollapseSummary(): String {
+        val position = if (configText(ConfigKeys.CAPTION_COLLAPSE_POSITION) == "top")
+            S.CAPTION_COLLAPSE_TOP() else S.CAPTION_COLLAPSE_BOTTOM()
+        return "$position · ${S.CAPTION_COLLAPSE_LINES_VALUE(configText(ConfigKeys.CAPTION_COLLAPSE_LINES))}"
     }
 
     private fun translateTargetLabel(): String {

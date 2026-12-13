@@ -58,6 +58,7 @@ internal object SettingsText {
     val CAPTION_COLLAPSE_TOP = Text("settings.caption_collapse_top")
     val CAPTION_COLLAPSE_BOTTOM = Text("settings.caption_collapse_bottom")
     val CAPTION_COLLAPSE_LINES = Text("settings.caption_collapse_lines")
+    val CAPTION_COLLAPSE_SETTINGS = Text("settings.caption_collapse_settings")
     val CAPTION_COLLAPSE_LINES_HINT = Text("settings.caption_collapse_lines_hint")
     val CAPTION_COLLAPSE_LINES_VALUE = Text("settings.caption_collapse_lines_value")
     val CAPTION_COLLAPSE_LINES_RESET = Text("settings.caption_collapse_lines_reset")

@@ -647,6 +647,7 @@
     "settings.caption_collapse_top": "Top of caption",
     "settings.caption_collapse_bottom": "Bottom of caption",
     "settings.caption_collapse_lines": "Caption preview lines",
+    "settings.caption_collapse_settings": "Caption collapse settings",
     "settings.caption_collapse_lines_hint": "Set the number of visible lines when collapsed (1–100; default: 5). Uses actual text layout; only longer artwork captions collapse. Saving applies immediately without truncating text or changing links.",
     "settings.caption_collapse_lines_value": "%1$s lines",
     "settings.caption_collapse_lines_reset": "Reset to 5 lines",
