@@ -7,7 +7,7 @@
 | 项目 | 值 |
 | --- | --- |
 | BKS 密钥库 | `keystore/pixivplus-public.bks` |
-| Android／Gradle 使用的 PKCS12 副本 | `keystore/pixivplus-public.p12` |
+| Android/Gradle 使用的 PKCS12 副本 | `keystore/pixivplus-public.p12` |
 | 公钥证书（不含私钥） | `keystore/pixivplus-public.pem` |
 | 密钥别名 | `pixivplus-public` |
 | 密钥库口令 | `pixivplus-public` |
@@ -17,7 +17,7 @@
 | 证书有效期 | 2026-12-13 至 2126-11-19 |
 | BKS 提供程序 | Bouncy Castle `bcprov-jdk18on:1.80` |
 
-BKS 与 PKCS12 文件包含同一私钥和同一证书，切换容器格式不会改变 APK 的签名身份。BKS 需要额外注册 Bouncy Castle；普通 JDK／Android Gradle Plugin 构建优先使用 PKCS12 副本，无需为构建增加 BKS 提供程序。
+BKS 与 PKCS12 文件包含同一私钥和同一证书，切换容器格式不会改变 APK 的签名身份。BKS 需要额外注册 Bouncy Castle；普通 JDK/Android Gradle Plugin 构建优先使用 PKCS12 副本，无需为构建增加 BKS 提供程序。
 
 证书 SHA-256：
 

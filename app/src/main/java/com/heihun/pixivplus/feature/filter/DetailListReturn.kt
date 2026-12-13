@@ -96,7 +96,7 @@ internal object DetailListReturn {
                 notify.invoke(adapter)
                 ModuleLog.i("DetailFilter", "return list filtered: ${oldData.size} -> ${data.size}")
             }
-            // 广告／插入项由宿主重建，不用作品索引代替 RecyclerView 渲染索引。
+            // 广告/插入项由宿主重建，不用作品索引代替 RecyclerView 渲染索引。
             val newIds = (ReflectUtil.readField(adapter, "i") as? List<*>).orEmpty()
                 .map { FilterEntityReader.work(it)?.id ?: 0L }
             val target = DetailFilterPolicy.restoreIndex(anchor.ids, anchor.position, newIds) ?: return

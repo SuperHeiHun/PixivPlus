@@ -12,7 +12,7 @@ import com.heihun.pixivplus.ui.UiKit
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
-/** 两个入口共用同一弹窗；返回／关闭不跳转，普通 ID 跳转不授予作者过滤豁免。 */
+/** 两个入口共用同一弹窗；返回/关闭不跳转，普通 ID 跳转不授予作者过滤豁免。 */
 internal object IdJumpDialog {
     private val dialogs = WeakHashMap<Activity, WeakReference<Dialog>>()
 

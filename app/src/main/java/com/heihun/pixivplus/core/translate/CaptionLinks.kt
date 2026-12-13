@@ -25,9 +25,9 @@ object CaptionLinks {
     data class Range(val start: Int, val end: Int)
 
     private val NOVEL_SHOW = Regex("(?i)(?<![\\w.@/-])(?:www\\.)?pixiv\\.net/novel/show\\.php\\?id=(\\d+)")
-    private val ILLUST = Regex("(?i)\\b(?:il{1,2}usts?|artworks?)\\s*[/／]\\s*(\\d+)")
-    private val NOVEL = Regex("(?i)\\bnovels?\\s*[/／]\\s*(\\d+)")
-    private val USER = Regex("(?i)\\busers?\\s*[/／]\\s*(\\d+)")
+    private val ILLUST = Regex("(?i)\\b(?:il{1,2}usts?|artworks?)\\s*[/\\uFF0F]\\s*(\\d+)")
+    private val NOVEL = Regex("(?i)\\bnovels?\\s*[/\\uFF0F]\\s*(\\d+)")
+    private val USER = Regex("(?i)\\busers?\\s*[/\\uFF0F]\\s*(\\d+)")
     private val URL = Regex("(?:https?|pixiv)://[^\\s\\u3000-\\u303F\\uFF01-\\uFF5E<>\"']+", RegexOption.IGNORE_CASE)
     private const val DOMAIN = "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}"
     private const val WEB_SUFFIX = "(?::[0-9]{1,5})?(?:[/?#][^\\s\\u3000-\\u303F\\uFF01-\\uFF5E<>\"']*)?"

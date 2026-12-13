@@ -102,7 +102,7 @@ internal object AuthorBlacklistPage {
             if (AuthorBlacklistRules.entries(store.get(ConfigKeys.FILTER_AUTHORS)).none { it.rule == entry.rule }) {
                 reload(); return
             }
-            // 作者页退出回到当前独立 Activity，保留搜索／滚动状态，不关闭黑名单页面。
+            // 作者页退出回到当前独立 Activity，保留搜索/滚动状态，不关闭黑名单页面。
             launchingProfile = AuthorPreview.open(activity, id)
             if (!launchingProfile)
                 Toast.makeText(activity, S.AUTHOR_BLACKLIST_OPEN_FAILED(), Toast.LENGTH_LONG).show()

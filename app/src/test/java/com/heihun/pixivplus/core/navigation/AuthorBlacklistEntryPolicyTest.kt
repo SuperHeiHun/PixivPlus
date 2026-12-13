@@ -28,7 +28,7 @@ class AuthorBlacklistEntryPolicyTest {
         assertFalse(accepts(hasSelector = true)); assertFalse(accepts(hasData = true))
     }
     @Test fun savedMarkedIntentRemainsValidForActivityRecreation() {
-        // 标记不依赖一次性内存 nonce，旋转／进程恢复仍创建黑名单页而不是原宿主关于页。
+        // 标记不依赖一次性内存 nonce，旋转/进程恢复仍创建黑名单页而不是原宿主关于页。
         repeat(3) { assertTrue(accepts()) }
     }
 

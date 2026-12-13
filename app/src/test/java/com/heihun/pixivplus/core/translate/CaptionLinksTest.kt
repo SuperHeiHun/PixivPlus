@@ -27,7 +27,7 @@ class CaptionLinksTest {
 
     @Test
     fun `finds artworks reference with fullwidth slash`() {
-        val links = CaptionLinks.find("新作 →artworks／98765")
+        val links = CaptionLinks.find("新作 →artworks\uFF0F98765")
         assertEquals(1, links.size)
         assertEquals("pixiv://illusts/98765", links[0].deepLink)
     }

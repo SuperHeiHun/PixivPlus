@@ -111,7 +111,7 @@ internal object DetailFilterController {
                 }
             })
         }
-        // 单作品／非导航器入口仍可遮罩；无法精确识别列表则不强制刷新。
+        // 单作品/非导航器入口仍可遮罩；无法精确识别列表则不强制刷新。
         for (method in Activity::class.java.declaredMethods.filter {
             it.name in setOf("startActivity", "startActivityForResult") && it.parameterTypes.firstOrNull() == Intent::class.java
         }) {
@@ -245,7 +245,7 @@ internal object DetailFilterController {
             ModuleLog.i("DetailFilter", "quick-block source list not adapted; no forced reload")
             return@guarded
         }
-        // 配置通知已重载规则；延后到确认弹窗结束，仍校验原列表／布局实例。
+        // 配置通知已重载规则；延后到确认弹窗结束，仍校验原列表/布局实例。
         activity.window.decorView.post {
             guarded { DetailListReturn.refresh(activity, anchor, PayloadProcessor.rules,
                 AuthorPreview.pagePermit(activity)?.author) }

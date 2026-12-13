@@ -16,7 +16,7 @@ import com.heihun.pixivplus.ui.panel.AuthorBlacklistPage
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 
-/** 真正独立的 Activity，在宿主进程运行，继续使用宿主私有配置／资料数据库。 */
+/** 真正独立的 Activity，在宿主进程运行，继续使用宿主私有配置/资料数据库。 */
 class AuthorBlacklistActivity : Activity() {
     private var page: AuthorBlacklistPage.Page? = null
     private val languageChanged: () -> Unit = {
@@ -84,7 +84,7 @@ class AuthorBlacklistActivity : Activity() {
                                     intent.getStringExtra(Entry.EXTRA)
                                 },
                                 intent.data != null, intent.selector != null)) return
-                        // 不让宿主 ClassLoader 解析模块类，也不运行原壳的 onCreate／业务逻辑。
+                        // 不让宿主 ClassLoader 解析模块类，也不运行原壳的 onCreate/业务逻辑。
                         param.result = AuthorBlacklistActivity()
                     }
                 })
@@ -98,7 +98,7 @@ class AuthorBlacklistActivity : Activity() {
         fun open(activity: Activity): Boolean {
             if (!installed || !ForegroundActivityTracker.isResumed(activity)) return false
             return try {
-                // 保留普通 Activity 返回栈，不使用 NEW_TASK／CLEAR_TOP，也不关闭来源设置面板。
+                // 保留普通 Activity 返回栈，不使用 NEW_TASK/CLEAR_TOP，也不关闭来源设置面板。
                 activity.startActivity(Intent(Entry.ACTION).setClassName(Host.PACKAGE, Entry.STUB)
                     .putExtra(Entry.EXTRA, Entry.MARKER))
                 true
