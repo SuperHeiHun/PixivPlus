@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.config.ConfigKeys
+import com.heihun.pixivplus.core.config.CaptionPreviewLines
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.util.ReflectUtil
@@ -128,7 +129,8 @@ class CaptionCollapseFeature : ConfigurableFeature(
             .setTextDirection(if (text.layoutDirection == View.LAYOUT_DIRECTION_RTL)
                 TextDirectionHeuristics.FIRSTSTRONG_RTL else TextDirectionHeuristics.FIRSTSTRONG_LTR)
             .build()
-        if (!CaptionCollapsePolicy.canCollapse(enabled, illust, full.lineCount)) {
+        val previewLines = CaptionPreviewLines.resolve(ConfigStoreRegistry.store.get(ConfigKeys.CAPTION_COLLAPSE_LINES))
+        if (!CaptionCollapsePolicy.canCollapse(enabled, illust, full.lineCount, previewLines)) {
             entry.policy.collapse()
             restore(entry)
             return
@@ -137,7 +139,7 @@ class CaptionCollapseFeature : ConfigurableFeature(
         positionAction(text, action)
         action.visibility = View.VISIBLE
         action.text = if (entry.policy.expanded) W.CAPTION_COLLAPSE() else W.CAPTION_EXPAND()
-        val lines = if (entry.policy.expanded) Int.MAX_VALUE else CaptionCollapsePolicy.PREVIEW_LINES
+        val lines = if (entry.policy.expanded) Int.MAX_VALUE else previewLines
         if (text.maxLines != lines) text.maxLines = lines
         val ellipsize = if (entry.policy.expanded) entry.originalEllipsize else TextUtils.TruncateAt.END
         if (text.ellipsize != ellipsize) text.ellipsize = ellipsize

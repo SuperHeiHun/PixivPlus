@@ -1,5 +1,6 @@
 package com.heihun.pixivplus.ui.panel
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,11 +10,15 @@ import android.widget.Toast
 import com.heihun.pixivplus.adapt.ResolveRegistry
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.Runtime
+import com.heihun.pixivplus.core.backup.BackupManager
+import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.i18n.CommonText as C
 import com.heihun.pixivplus.core.i18n.I18n
 import com.heihun.pixivplus.core.i18n.PanelText as P
 import com.heihun.pixivplus.core.log.LogExporter
 import com.heihun.pixivplus.core.log.ModuleLog
+import com.heihun.pixivplus.core.log.LogExportPolicy
+import com.heihun.pixivplus.ui.ActivityResultBridge
 import com.heihun.pixivplus.ui.UiKit
 
 object DiagnosticsPanel {
@@ -55,6 +60,38 @@ object DiagnosticsPanel {
 
         container.addView(UiKit.divider(context, 16, 16))
         container.addView(UiKit.cardSectionTitle(context, P.LOGS()))
+        fun folderLabel(): String {
+            val raw = Runtime.configOrNull()?.get(ConfigKeys.LOG_SAVE_FOLDER_URI).orEmpty()
+            if (raw.isBlank()) return LogExportPolicy.DEFAULT_LOCATION
+            return try {
+                BackupManager.folderName(context, android.net.Uri.parse(raw)) ?: C.FOLDER_UNREADABLE()
+            } catch (_: Exception) { C.FOLDER_UNREADABLE() }
+        }
+        val folderRow = UiKit.infoRow(context, P.LOG_FOLDER(), folderLabel())
+        container.addView(folderRow)
+        container.addView(UiKit.paragraph(context, P.LOG_FOLDER_HINT()))
+        container.addView(UiKit.buttonRow(context, P.LOG_FOLDER_SELECT()) {
+            val activity = context as? Activity ?: return@buttonRow
+            ActivityResultBridge.pickFolder(activity) { resultActivity, uri ->
+                if (uri != null) {
+                    val store = Runtime.configOrNull()
+                    if (store == null) toast(resultActivity, C.CONFIG_NOT_READY())
+                    else {
+                        store.put(ConfigKeys.LOG_SAVE_FOLDER_URI, uri.toString())
+                        (folderRow.getChildAt(1) as? android.widget.TextView)?.text = folderLabel()
+                        toast(resultActivity, C.FOLDER_SELECTED())
+                    }
+                }
+            }
+        })
+        container.addView(UiKit.buttonRow(context, P.LOG_FOLDER_RESET()) {
+            val store = Runtime.configOrNull()
+            if (store == null) toast(context, C.CONFIG_NOT_READY())
+            else {
+                store.put(ConfigKeys.LOG_SAVE_FOLDER_URI, "")
+                (folderRow.getChildAt(1) as? android.widget.TextView)?.text = folderLabel()
+            }
+        })
         container.addView(
             UiKit.filledButtonRow(context, P.EXPORT_LOGS()) {
                 val path = LogExporter.export(context)

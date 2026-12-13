@@ -54,6 +54,7 @@ object FeatureRegistry {
         watchedKeys.add(ConfigKeys.CAPTION_LINKS_ENABLED)
         watchedKeys.add(ConfigKeys.CAPTION_COLLAPSE_ENABLED)
         watchedKeys.add(ConfigKeys.CAPTION_COLLAPSE_POSITION)
+        watchedKeys.add(ConfigKeys.CAPTION_COLLAPSE_LINES)
         watchedKeys.add(ConfigKeys.EXTERNAL_LINK_CONFIRM_ENABLED)
         watchedKeys.add(ConfigKeys.PAWCHIVE_SEARCH_ENABLED)
         watchedKeys.add(ConfigKeys.FILTER_KEYWORDS)

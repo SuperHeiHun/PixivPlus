@@ -5,6 +5,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CaptionCollapsePolicyTest {
+    @Test fun `custom preview threshold follows actual line count`() {
+        for (preview in listOf(1, 3, 12, 100)) {
+            assertFalse(CaptionCollapsePolicy.canCollapse(true, true, preview, preview))
+            assertTrue(CaptionCollapsePolicy.canCollapse(true, true, preview + 1, preview))
+            assertFalse(CaptionCollapsePolicy.canCollapse(false, true, preview + 1, preview))
+            assertFalse(CaptionCollapsePolicy.canCollapse(true, false, preview + 1, preview))
+        }
+    }
+    @Test fun `invalid preview thresholds preserve default behavior`() {
+        for (preview in listOf(-1, 0, 101, Int.MAX_VALUE)) {
+            assertFalse(CaptionCollapsePolicy.canCollapse(true, true, 5, preview))
+            assertTrue(CaptionCollapsePolicy.canCollapse(true, true, 6, preview))
+        }
+    }
+    @Test fun `configuration only refresh keeps expanded state for the same work`() {
+        val state = CaptionCollapsePolicy.State()
+        state.bind(123, "caption")
+        state.toggle()
+        assertTrue(CaptionCollapsePolicy.canCollapse(true, true, 20, 3))
+        state.bind(123, "caption")
+        assertTrue(state.expanded)
+        assertTrue(CaptionCollapsePolicy.canCollapse(true, true, 20, 12))
+        state.bind(123, "caption")
+        assertTrue(state.expanded)
+    }
     @Test fun `position defaults to bottom and invalid persisted values fall back`() {
         assertEquals("bottom", ConfigKeys.CAPTION_COLLAPSE_POSITION.defaultValue)
         assertEquals("top", ConfigKeys.CAPTION_COLLAPSE_POSITION.decode("top"))

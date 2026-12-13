@@ -25,6 +25,8 @@ object ConfigKeys {
     val CAPTION_FIX = ConfigKey("caption_fix", true, { it.toString() }, { it.toBoolean() })
     val CAPTION_LINKS_ENABLED = ConfigKey("caption_links_enabled", true, { it.toString() }, { it.toBoolean() })
     val CAPTION_COLLAPSE_ENABLED = ConfigKey("caption_collapse_enabled", false, { it.toString() }, { it.toBoolean() })
+    val CAPTION_COLLAPSE_LINES = ConfigKey("caption_collapse_lines", CaptionPreviewLines.DEFAULT.toString(),
+        CaptionPreviewLines::normalize, CaptionPreviewLines::normalize)
     val CAPTION_COLLAPSE_POSITION = ConfigKey("caption_collapse_position", "bottom",
         { if (it == "top") "top" else "bottom" }, { if (it == "top") "top" else "bottom" })
     val EXTERNAL_LINK_CONFIRM_ENABLED = ConfigKey("external_link_confirm_enabled", false, { it.toString() }, { it.toBoolean() })
@@ -66,6 +68,9 @@ object ConfigKeys {
 
     /** 本地备份文件夹的 SAF tree URI，仅保留在当前设备。 */
     val BACKUP_FOLDER_URI = ConfigKey("backup_folder_uri", "", { it }, { it })
+
+    /** 日志导出的 SAF tree URI；留空使用公共 Download/pixivplus/log，仅保留在当前设备。 */
+    val LOG_SAVE_FOLDER_URI = ConfigKey("log_save_folder_uri", "", { it }, { it })
 
     /** 小说保存（PDF / TXT）总开关。 */
     val NOVEL_SAVE_ENABLED = ConfigKey("novel_save_enabled", true, { it.toString() }, { it.toBoolean() })
@@ -123,6 +128,7 @@ object ConfigKeys {
         PROXY_PASSWORD.name,
         WEBDAV_PASSWORD.name,
         BACKUP_FOLDER_URI.name,
+        LOG_SAVE_FOLDER_URI.name,
         NOVEL_SAVE_FOLDER_URI.name,
         ILLUST_SAVE_FOLDER_URI.name,
         BACKUP_PASSWORD.name

@@ -341,6 +341,17 @@ object SettingsPanelBuilder {
                     S.CAPTION_COLLAPSE_TOP() else S.CAPTION_COLLAPSE_BOTTOM()
             } }
         ) { checked -> putConfig(ConfigKeys.CAPTION_COLLAPSE_ENABLED, checked) })
+        val captionLinesRow = UiKit.selectRow(activity, S.CAPTION_COLLAPSE_LINES(),
+            S.CAPTION_COLLAPSE_LINES_VALUE(configText(ConfigKeys.CAPTION_COLLAPSE_LINES))) { }
+        captionLinesRow.setOnClickListener {
+            CaptionCollapseLinesDialog.show(activity, configText(ConfigKeys.CAPTION_COLLAPSE_LINES)) { value ->
+                putConfig(ConfigKeys.CAPTION_COLLAPSE_LINES, value)
+                // 保留开关行内的位置入口，行数独立配置。
+                val texts = (captionLinesRow as? ViewGroup)?.getChildAt(0) as? ViewGroup
+                (texts?.getChildAt(1) as? TextView)?.text = S.CAPTION_COLLAPSE_LINES_VALUE(value)
+            }
+        }
+        addRow(card, captionLinesRow)
         addRow(card, UiKit.switchRow(
             activity,
             S.NOVEL_SAVE(),

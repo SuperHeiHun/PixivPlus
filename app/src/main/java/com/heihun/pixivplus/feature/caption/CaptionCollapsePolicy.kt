@@ -1,7 +1,9 @@
 package com.heihun.pixivplus.feature.caption
 
+import com.heihun.pixivplus.core.config.CaptionPreviewLines
+
 internal object CaptionCollapsePolicy {
-    const val PREVIEW_LINES = 5
+    const val PREVIEW_LINES = CaptionPreviewLines.DEFAULT
 
     /** 返回移除旧按钮后应插入的索引，未知配置保持原来的简介下方位置。 */
     fun actionIndex(textIndex: Int, oldActionIndex: Int, position: String): Int {
@@ -9,8 +11,10 @@ internal object CaptionCollapsePolicy {
         return captionIndex + if (position == "top") 0 else 1
     }
 
-    fun canCollapse(enabled: Boolean, isIllust: Boolean, lineCount: Int) =
-        enabled && isIllust && lineCount > PREVIEW_LINES
+    fun canCollapse(enabled: Boolean, isIllust: Boolean, lineCount: Int, previewLines: Int = PREVIEW_LINES): Boolean {
+        val limit = previewLines.takeIf { it in 1..CaptionPreviewLines.MAX } ?: PREVIEW_LINES
+        return enabled && isIllust && lineCount > limit
+    }
 
     class State {
         private var workId: Long? = null
