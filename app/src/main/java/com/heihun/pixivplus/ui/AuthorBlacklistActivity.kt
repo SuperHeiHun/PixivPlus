@@ -79,7 +79,10 @@ class AuthorBlacklistActivity : Activity() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val intent = param.args[2] as? Intent ?: return
                         if (!Entry.matches(param.args[1] as? String, intent.component?.packageName,
-                                intent.component?.className, intent.action, intent.getStringExtra(Entry.EXTRA),
+                                intent.component?.className, intent.action, {
+                                    intent.setExtrasClassLoader(host.classLoader)
+                                    intent.getStringExtra(Entry.EXTRA)
+                                },
                                 intent.data != null, intent.selector != null)) return
                         // 不让宿主 ClassLoader 解析模块类，也不运行原壳的 onCreate／业务逻辑。
                         param.result = AuthorBlacklistActivity()

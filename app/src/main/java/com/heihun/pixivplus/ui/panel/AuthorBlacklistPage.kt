@@ -3,6 +3,7 @@ package com.heihun.pixivplus.ui.panel
 import android.app.Activity
 import android.os.Bundle
 import android.graphics.Bitmap
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.util.LruCache
 import android.view.Gravity
@@ -40,16 +41,13 @@ internal object AuthorBlacklistPage {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(UiKit.colors(activity).surface)
         }
-        val header = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(UiKit.textButton(activity, "‹").apply {
-            contentDescription = C.BACK()
-            textSize = 28f
-            setOnClickListener { activity.finish() }
-        }, LinearLayout.LayoutParams(UiKit.dp(activity, 56), UiKit.dp(activity, 56)))
-        header.addView(UiKit.sectionTitle(activity, S.AUTHOR_BLACKLIST()), LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(header)
+        root.addView(UiKit.navigationHeader(activity, S.AUTHOR_BLACKLIST(), "", { activity.finish() }) { activity.finish() })
         root.addView(UiKit.divider(activity))
-        root.addView(UiKit.paragraph(activity, S.AUTHOR_BLACKLIST_HINT()))
+        val controls = UiKit.card(activity).apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = UiKit.dp(activity, 16)
+        }
+        controls.addView(UiKit.paragraph(activity, S.AUTHOR_BLACKLIST_HINT()))
+        root.addView(controls)
         var closed = false
         var search = savedState?.getString("blacklist_search").orEmpty()
         var entries = AuthorBlacklistRules.entries(store.get(ConfigKeys.FILTER_AUTHORS))
@@ -62,8 +60,10 @@ internal object AuthorBlacklistPage {
         val pending = HashSet<String>()
         val failed = HashSet<String>()
         val list = ListView(activity).apply {
-            divider = null
-            setPadding(UiKit.dp(activity, 8), 0, UiKit.dp(activity, 8), 0)
+            divider = ColorDrawable(UiKit.colors(activity).outlineVariant)
+            dividerHeight = UiKit.dp(activity, 1)
+            setPadding(0, 0, 0, UiKit.dp(activity, 8))
+            clipToPadding = false
         }
         val empty = UiKit.paragraph(activity, S.AUTHOR_BLACKLIST_EMPTY()).apply { gravity = Gravity.CENTER }
         lateinit var adapter: BaseAdapter
@@ -117,7 +117,8 @@ internal object AuthorBlacklistPage {
                     val row = LinearLayout(activity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(UiKit.dp(activity, 8), UiKit.dp(activity, 10), UiKit.dp(activity, 8), UiKit.dp(activity, 10))
+                        minimumHeight = UiKit.dp(activity, 64)
+                        setPaddingRelative(UiKit.dp(activity, 16), UiKit.dp(activity, 10), UiKit.dp(activity, 16), UiKit.dp(activity, 10))
                     }
                     val image = ImageView(activity).apply {
                         scaleType = ImageView.ScaleType.CENTER_CROP
@@ -132,7 +133,7 @@ internal object AuthorBlacklistPage {
                         setPadding(UiKit.dp(activity, 12), 0, UiKit.dp(activity, 8), 0)
                     }
                     val name = TextView(activity).apply { textSize = 16f; setTextColor(UiKit.colors(activity).onSurface); isFocusable = true }
-                    val detail = TextView(activity).apply { textSize = 12f; setTextColor(UiKit.colors(activity).onSurfaceVariant) }
+                    val detail = TextView(activity).apply { textSize = 13f; setTextColor(UiKit.colors(activity).onSurfaceVariant) }
                     texts.addView(name); texts.addView(detail)
                     row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
                     val actions = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -182,10 +183,10 @@ internal object AuthorBlacklistPage {
             }
         }
         val searchField = UiKit.inputField(activity, search, S.AUTHOR_BLACKLIST_SEARCH(), singleLine = true) { search = it.trim(); filter() }
-        root.addView(searchField, LinearLayout.LayoutParams(-1, -2).apply {
+        controls.addView(searchField, LinearLayout.LayoutParams(-1, -2).apply {
             marginStart = UiKit.dp(activity, 16); marginEnd = UiKit.dp(activity, 16)
         })
-        root.addView(UiKit.buttonRow(activity, S.AUTHOR_BLACKLIST_ADD()) {
+        controls.addView(UiKit.buttonRow(activity, S.AUTHOR_BLACKLIST_ADD()) {
             add(activity) { id ->
                 if (closed || activity.isFinishing || activity.isDestroyed) return@add
                 val current = store.get(ConfigKeys.FILTER_AUTHORS)
@@ -195,14 +196,18 @@ internal object AuthorBlacklistPage {
                 }
             }
         })
-        root.addView(UiKit.buttonRow(activity, S.AUTHOR_BLACKLIST_EDIT()) {
+        controls.addView(UiKit.buttonRow(activity, S.AUTHOR_BLACKLIST_EDIT()) {
             FilterRuleDialog.show(activity, S.AUTHOR_BLACKLIST_EDIT(), S.SAMPLE_CREATORS(), store.get(ConfigKeys.FILTER_AUTHORS)) {
                 if (closed || activity.isFinishing || activity.isDestroyed) return@show
                 store.put(ConfigKeys.FILTER_AUTHORS, it); reload()
             }
         })
-        root.addView(empty)
-        root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        val listCard = UiKit.card(activity).apply {
+            layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { height = 0; weight = 1f; bottomMargin = UiKit.dp(activity, 24) }
+            addView(empty)
+            addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        root.addView(listCard)
         list.emptyView = empty
         list.adapter = adapter
         reload()

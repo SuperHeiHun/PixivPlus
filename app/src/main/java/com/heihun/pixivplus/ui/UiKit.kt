@@ -26,6 +26,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.WindowInsetsControllerCompat
+import com.heihun.pixivplus.core.i18n.CommonText as C
 import com.heihun.pixivplus.ui.theme.Md3
 import com.heihun.pixivplus.ui.theme.Md3Colors
 import com.heihun.pixivplus.ui.widget.Md3Switch
@@ -55,6 +56,64 @@ object UiKit {
     }
 
     fun colors(context: Context): Md3Colors = Md3.colors(context)
+
+    /** 设置面板和独立 Activity 共用的页面导航栏。 */
+    fun navigationHeader(
+        context: Context,
+        title: String,
+        subtitle: String,
+        onBack: (() -> Unit)?,
+        onClose: () -> Unit
+    ): View {
+        val palette = colors(context)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(context, 64)
+            setPaddingRelative(dp(context, if (onBack != null) 8 else 24), dp(context, 12),
+                dp(context, 12), dp(context, 12))
+            setBackgroundColor(palette.surface)
+            if (onBack != null) addView(navigationButton(context, "\u2190", C.BACK(), onBack))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setPaddingRelative(dp(context, if (onBack != null) 4 else 0), 0, dp(context, 12), 0)
+                addView(TextView(context).apply {
+                    text = title
+                    textSize = 22f
+                    setTextColor(palette.onSurface)
+                    typeface = Md3.medium
+                })
+                if (subtitle.isNotEmpty()) addView(TextView(context).apply {
+                    text = subtitle
+                    textSize = 13f
+                    setTextColor(palette.onSurfaceVariant)
+                    setPadding(0, dp(context, 2), 0, 0)
+                })
+            })
+            addView(closeButton(context, onClose))
+        }
+    }
+
+    private fun navigationButton(context: Context, symbol: String, description: String, onClick: () -> Unit): View {
+        val palette = colors(context)
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.WHITE)
+        }
+        return TextView(context).apply {
+            text = symbol
+            textSize = 22f
+            setTextColor(palette.onSurfaceVariant)
+            gravity = Gravity.CENTER
+            background = RippleDrawable(ColorStateList.valueOf(withAlpha(palette.onSurfaceVariant, 0x1F)), null, mask)
+            layoutParams = LinearLayout.LayoutParams(dp(context, 48), dp(context, 48))
+            isClickable = true
+            isFocusable = true
+            contentDescription = description
+            setOnClickListener { onClick() }
+        }
+    }
 
     fun sectionTitle(context: Context, text: String): TextView {
         val palette = colors(context)

@@ -2,14 +2,8 @@ package com.heihun.pixivplus.ui.panel
 
 import android.app.Activity
 import android.app.Dialog
-import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.net.Uri
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -168,9 +162,9 @@ object SettingsPanelBuilder {
     ) {
         container.removeAllViews()
         val header = if (screen == Screen.MAIN) {
-            navigationHeader(activity, screen.title, screen.subtitle, null) { dialog.dismiss() }
+            UiKit.navigationHeader(activity, screen.title, screen.subtitle, null) { dialog.dismiss() }
         } else {
-            navigationHeader(activity, screen.title, screen.subtitle, back) { dialog.dismiss() }
+            UiKit.navigationHeader(activity, screen.title, screen.subtitle, back) { dialog.dismiss() }
         }
         container.addView(header)
         container.addView(UiKit.divider(activity))
@@ -590,89 +584,6 @@ object SettingsPanelBuilder {
         } catch (t: Throwable) {
             ModuleLog.e(TAG, "open url failed", t)
             Toast.makeText(activity, S.NO_BROWSER(), Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun navigationHeader(
-        activity: Activity,
-        title: String,
-        subtitle: String,
-        onBack: (() -> Unit)?,
-        onClose: () -> Unit
-    ): View {
-        val palette = UiKit.colors(activity)
-        val header = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = UiKit.dp(activity, 64)
-            setPadding(
-                UiKit.dp(activity, if (onBack != null) 8 else 24),
-                UiKit.dp(activity, 12),
-                UiKit.dp(activity, 12),
-                UiKit.dp(activity, 12)
-            )
-            setBackgroundColor(palette.surface)
-        }
-        if (onBack != null) {
-            header.addView(navigationButton(activity, "\u2190", C.BACK(), onBack))
-        }
-        val texts = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                1f
-            )
-            setPadding(UiKit.dp(activity, if (onBack != null) 4 else 0), 0, UiKit.dp(activity, 12), 0)
-        }
-        texts.addView(TextView(activity).apply {
-            text = title
-            textSize = 22f
-            setTextColor(palette.onSurface)
-            typeface = Md3.medium
-        })
-        if (subtitle.isNotEmpty()) {
-            texts.addView(TextView(activity).apply {
-                text = subtitle
-                textSize = 13f
-                setTextColor(palette.onSurfaceVariant)
-                setPadding(0, UiKit.dp(activity, 2), 0, 0)
-            })
-        }
-        header.addView(texts)
-        header.addView(UiKit.closeButton(activity, onClose))
-        return header
-    }
-
-    private fun navigationButton(
-        context: Context,
-        symbol: String,
-        description: String,
-        onClick: () -> Unit
-    ): View {
-        val palette = UiKit.colors(context)
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.WHITE)
-        }
-        return TextView(context).apply {
-            text = symbol
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            setTextColor(palette.onSurfaceVariant)
-            gravity = Gravity.CENTER
-            background = RippleDrawable(
-                ColorStateList.valueOf(UiKit.withAlpha(palette.onSurfaceVariant, 0x1F)),
-                null,
-                mask
-            )
-            layoutParams = LinearLayout.LayoutParams(
-                UiKit.dp(context, 48),
-                UiKit.dp(context, 48)
-            )
-            isClickable = true
-            isFocusable = true
-            contentDescription = description
-            setOnClickListener { onClick() }
         }
     }
 

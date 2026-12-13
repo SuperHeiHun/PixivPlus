@@ -9,7 +9,9 @@ internal object AuthorBlacklistEntryPolicy {
     const val MARKER = "author-blacklist-v1"
 
     fun matches(className: String?, componentPackage: String?, componentClass: String?,
-        action: String?, marker: String?, hasData: Boolean, hasSelector: Boolean): Boolean =
+        action: String?, marker: () -> String?, hasData: Boolean, hasSelector: Boolean): Boolean =
         className == STUB && componentPackage == HOST && componentClass == STUB &&
-            action == ACTION && marker == MARKER && !hasData && !hasSelector
+            action == ACTION && !hasData && !hasSelector &&
+            // Intent extras 可能含宿主自定义 Parcelable；普通页面绝不能提前触发反序列化。
+            try { marker() == MARKER } catch (_: Exception) { false }
 }
