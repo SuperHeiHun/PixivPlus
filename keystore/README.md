@@ -45,7 +45,7 @@ $env:PLP_KEY_PASSWORD = 'pixivplus-public'
 if ($LASTEXITCODE -ne 0) { throw 'Release 构建失败，请查看日志' }
 ```
 
-此示例只设置当前终端的环境变量。**本次仅创建密钥，没有修改 Gradle 默认签名、GitHub Actions、版本号、标签或 Release 附件，也没有触发构建或发布。** 若后续采用此密钥，需要明确将本地和 CI 的签名入口统一，避免继续使用临时 debug 签名。
+从 1.1.1 起，Gradle Release 默认使用本目录的 PKCS12 密钥；CI 未配置签名 Secrets 时也使用同一密钥并校验证书指纹，不再回退到临时 debug 签名。以上环境变量可覆盖默认配置，CI 签名 Secrets 仍优先使用。Debug 构建继续使用调试签名。旧标签及旧 Release 附件不变。
 
 ## 升级限制与保留要求
 

@@ -77,7 +77,7 @@ scripts/                           # 本地构建工具
 
 脚本输出位于 `app/build-i18n-verify/`，日志默认写入 `logs/build-latest.log`；可用 `-Log` 指定日志名，用 `-JavaHome`／`-SdkRoot` 指定环境。校验失败时不安装，不修改 LSPosed 数据库；不要并发构建到同一输出目录。
 
-Release 签名可通过 `PLP_KEYSTORE_PATH`、`PLP_STORE_PASSWORD`、`PLP_KEY_ALIAS`、`PLP_KEY_PASSWORD` 环境变量配置；未配置时使用调试签名。仓库公开密钥说明见 [keystore/README.md](keystore/README.md)，该密钥尚未接入默认签名流程。
+Release 默认使用仓库固定公开密钥，本地与 CI 保持一致；可通过 `PLP_KEYSTORE_PATH`、`PLP_STORE_PASSWORD`、`PLP_KEY_ALIAS`、`PLP_KEY_PASSWORD` 环境变量覆盖。密钥及升级限制见 [keystore/README.md](keystore/README.md)。
 
 ## 已知限制
 

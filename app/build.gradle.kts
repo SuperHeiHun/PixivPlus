@@ -9,11 +9,12 @@ plugins {
 // The default app/build directory is held by a stale handle on this machine; use a dedicated output root.
 layout.buildDirectory.set(layout.projectDirectory.dir(providers.gradleProperty("plp.buildDirectory").getOrElse("build-out")))
 
-// Optional release signing material supplied by CI (GitHub Actions secrets).
-val keystorePath = providers.environmentVariable("PLP_KEYSTORE_PATH").orNull
-val keystoreStorePassword = providers.environmentVariable("PLP_STORE_PASSWORD").orNull
-val keystoreKeyAlias = providers.environmentVariable("PLP_KEY_ALIAS").orNull
-val keystoreKeyPassword = providers.environmentVariable("PLP_KEY_PASSWORD").orNull
+// 固定公开开发签名；显式环境变量可覆盖，私钥不作为官方来源证明。
+val customKeystorePath = providers.environmentVariable("PLP_KEYSTORE_PATH").orNull?.takeIf { it.isNotBlank() }
+val keystorePath = customKeystorePath ?: rootProject.file("keystore/pixivplus-public.p12").absolutePath
+val keystoreStorePassword = if (customKeystorePath == null) "pixivplus-public" else providers.environmentVariable("PLP_STORE_PASSWORD").orNull
+val keystoreKeyAlias = if (customKeystorePath == null) "pixivplus-public" else providers.environmentVariable("PLP_KEY_ALIAS").orNull
+val keystoreKeyPassword = if (customKeystorePath == null) "pixivplus-public" else providers.environmentVariable("PLP_KEY_PASSWORD").orNull
 
 // Source identity, not wall-clock time: unchanged inputs must leave BuildConfig up-to-date.
 // Include paths and lengths so renames/deletions and assets/config changes affect the identity.
@@ -56,13 +57,11 @@ android {
     }
 
     signingConfigs {
-        if (!keystorePath.isNullOrBlank()) {
-            create("release") {
+        create("release") {
                 storeFile = file(keystorePath)
                 storePassword = keystoreStorePassword
                 keyAlias = keystoreKeyAlias
                 keyPassword = keystoreKeyPassword
-            }
         }
     }
 
@@ -70,11 +69,7 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (keystorePath.isNullOrBlank()) {
-                signingConfigs.getByName("debug")
-            } else {
-                signingConfigs.getByName("release")
-            }
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

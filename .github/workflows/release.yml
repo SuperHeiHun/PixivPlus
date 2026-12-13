@@ -52,7 +52,11 @@ jobs:
             echo "key_password=$KEY_PASSWORD" >> "$GITHUB_OUTPUT"
             echo "signing material restored"
           else
-            echo "no signing secrets configured, falling back to the debug key"
+            echo "path=$GITHUB_WORKSPACE/keystore/pixivplus-public.p12" >> "$GITHUB_OUTPUT"
+            echo "store_password=pixivplus-public" >> "$GITHUB_OUTPUT"
+            echo "key_alias=pixivplus-public" >> "$GITHUB_OUTPUT"
+            echo "key_password=pixivplus-public" >> "$GITHUB_OUTPUT"
+            echo "using the fixed public development key"
           fi
 
       - name: Build release APK
@@ -62,6 +66,16 @@ jobs:
           PLP_KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
           PLP_KEY_PASSWORD: ${{ steps.keystore.outputs.key_password }}
         run: ./gradlew --no-daemon assembleRelease
+
+      - name: Verify release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$apksigner" verify --verbose --print-certs app/build-out/outputs/apk/release/app-release.apk | tee signing-report.txt
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            grep -Fqi '12bf25e615af3eb821f2599012c6a9b444c9d744777df014a890e8a00d3dfd5d' signing-report.txt
+          fi
 
       - name: Rename APK with app name
         run: |
