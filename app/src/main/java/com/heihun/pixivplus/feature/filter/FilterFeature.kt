@@ -13,6 +13,7 @@ class FilterFeature : ConfigurableFeature("filter", "本地过滤", ConfigKeys.F
 
     override fun hook(host: Host) {
         AuthorPreview.install(host)
+        DetailFilterController.install(host)
         if (!isEnabled(ConfigStoreRegistry.store)) {
             ModuleLog.i(displayName, "disabled by config, hooks skipped")
             return
@@ -25,10 +26,13 @@ class FilterFeature : ConfigurableFeature("filter", "本地过滤", ConfigKeys.F
     override fun onConfigChanged(host: Host) {
         if (!isEnabled(ConfigStoreRegistry.store)) AuthorPreview.clear()
         reloadRules()
+        DetailFilterController.rulesChanged()
         ModuleLog.i(displayName, "rules updated: ${PayloadProcessor.rules.describe()}")
     }
 
     override fun onRuntimeReady(host: Host) { com.heihun.pixivplus.core.db.AuthorProfiles.flush() }
+
+    override fun onLanguageChanged(host: Host) { DetailFilterController.rulesChanged(force = true) }
 
     private fun reloadRules() {
         val store = ConfigStoreRegistry.store

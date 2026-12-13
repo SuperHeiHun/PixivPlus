@@ -19,6 +19,7 @@ pixiv_6.192.1.apk
 # local development notes
 MEMORY.md
 # local build logs
+logs/
 *.log
 # local helper scripts (kept out of the public repository)
 scripts/

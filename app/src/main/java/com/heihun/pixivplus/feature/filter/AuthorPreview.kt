@@ -25,6 +25,7 @@ internal object AuthorPreview {
         "jp.pxv.android.feature.novelviewer.noveltext.NovelTextActivity")
     private data class Pending(val nonce: String, val author: Long, val time: Long)
     private data class Lease(val session: Long, val author: Long)
+    internal data class PagePermit(val session: Long, val author: Long)
     private data class RequestLease(val session: Long, val author: Long, val page: WeakReference<Activity>)
     private class PageState(var creating: Boolean = true, var active: Boolean = false,
         var model: WeakReference<Any> = WeakReference(null))
@@ -250,6 +251,14 @@ internal object AuthorPreview {
         return null
     }
     @Synchronized fun clear() { pending = null; clearSession() }
+    /** 只供详情遮罩继承已确认的页面权限，不用于扩大网络接口豁免。 */
+    @Synchronized fun pagePermit(page: Activity): PagePermit? = current?.takeIf { eligible(page) }
+        ?.let { PagePermit(it.session, it.author) }
+    @Synchronized fun retainsPermit(page: Activity, permit: PagePermit): Boolean {
+        val root = owner.get() ?: return false
+        return current?.session == permit.session && current?.author == permit.author && pages.containsKey(page) &&
+            !root.isFinishing && !root.isDestroyed && !page.isFinishing && !page.isDestroyed
+    }
     private fun read(value: Any, method: String) = ReflectUtil.invoke(value, ReflectUtil.findMethod(value.javaClass, method))
     private fun belongsToPage(origin: Any, page: Activity): Boolean {
         val viewModel = pages[page]?.model ?: return false

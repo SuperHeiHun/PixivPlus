@@ -515,6 +515,7 @@
     "work.mute_uid_note": "将按 UID %1$d 精确屏蔽作者「%2$s」。其作品将从推荐、搜索等列表中隐藏。\n可在 PixivPlus 设置 → 过滤规则 中撤销。",
     "work.muted_creator": "已屏蔽作者：%1$s",
     "work.muted_title": "已屏蔽标题：%1$s",
+    "work.filtered_work": "该作品已屏蔽\n可左右滑动切换或返回列表",
     "work.muted_uid": "已屏蔽作者 UID：%1$d",
     "work.no_creator": "未获取到当前作者",
     "work.no_selected_tags": "未选择标签",

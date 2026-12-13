@@ -20,6 +20,7 @@ internal object WorkText {
     val TITLE_ALREADY_MUTED = Text("work.title_already_muted")
     val MUTE_TITLE_NOTE = Text("work.mute_title_note")
     val MUTED_TITLE = Text("work.muted_title")
+    val FILTERED_WORK = Text("work.filtered_work")
     val FILTER_INPUT_HINT = Text("work.filter_input_hint")
 
     val TRANSLATE_CAPTION = Text("work.translate_caption")

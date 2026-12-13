@@ -110,6 +110,18 @@ try {
     if ($Full) { $arguments += "assembleRelease" }
     $arguments += "lintDebug"
 
+    # 未指定目录的日志文件统一放到仓库 logs；显式目录仍尊重调用方设置。
+    if (-not [IO.Path]::IsPathRooted($Log)) {
+        if ([string]::IsNullOrWhiteSpace([IO.Path]::GetDirectoryName($Log))) {
+            $Log = Join-Path (Join-Path $root "logs") $Log
+        } else {
+            $Log = Join-Path $root $Log
+        }
+    }
+    $logDirectory = Split-Path -Parent $Log
+    if (-not (Test-Path -LiteralPath $logDirectory)) {
+        New-Item -ItemType Directory -Path $logDirectory -ErrorAction Stop | Out-Null
+    }
     Write-Host "开始构建（JDK17 / daemon / 单 worker）；日志：$Log"
     $previous = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
