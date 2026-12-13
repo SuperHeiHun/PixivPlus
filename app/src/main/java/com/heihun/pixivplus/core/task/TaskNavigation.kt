@@ -31,7 +31,8 @@ object TaskNavigation {
         val activity = origin.get()?.takeUnless { it.isFinishing || it.isDestroyed }
         val intent = if (activity != null) {
             // 保留小说 ID、深链等原始参数；通知只唤回同一页面，不创建阅读页的空白副本。
-            Intent(activity.intent).setClassName(Host.PACKAGE, activity.javaClass.name)
+            // 独立模块 Activity 使用宿主已注册壳；通知仍指向系统组件，而不是未注册的模块类名。
+            Intent(activity.intent).setComponent(activity.componentName)
         } else {
             Intent(Intent.ACTION_MAIN).setClassName(Host.PACKAGE, MAIN_ACTIVITY)
         }

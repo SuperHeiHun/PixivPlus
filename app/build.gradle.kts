@@ -50,18 +50,18 @@ android {
         applicationId = "com.heihun.pixivplus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "1.1.1"
+        versionCode = 13
+        versionName = "1.1.2"
 
         buildConfigField("String", "BUILD_FINGERPRINT", "\"${sourceFingerprint.get()}\"")
     }
 
     signingConfigs {
         create("release") {
-                storeFile = file(keystorePath)
-                storePassword = keystoreStorePassword
-                keyAlias = keystoreKeyAlias
-                keyPassword = keystoreKeyPassword
+            storeFile = file(keystorePath)
+            storePassword = keystoreStorePassword
+            keyAlias = keystoreKeyAlias
+            keyPassword = keystoreKeyPassword
         }
     }
 

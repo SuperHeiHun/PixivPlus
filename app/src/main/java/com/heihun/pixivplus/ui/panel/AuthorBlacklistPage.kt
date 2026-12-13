@@ -1,6 +1,7 @@
 package com.heihun.pixivplus.ui.panel
 
 import android.app.Activity
+import android.os.Bundle
 import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
 import android.util.LruCache
@@ -21,28 +22,36 @@ import com.heihun.pixivplus.core.db.AuthorProfiles
 import com.heihun.pixivplus.core.i18n.CommonText as C
 import com.heihun.pixivplus.core.i18n.SettingsText as S
 import com.heihun.pixivplus.core.media.MediaPreviewLoader
+import com.heihun.pixivplus.core.util.ForegroundActivityTracker
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.filter.AuthorPreview
 import com.heihun.pixivplus.ui.UiKit
 import java.util.concurrent.Executors
 
-/** 作者 UID 黑名单与兼容的旧名称规则；资料及头像后台读取，打开主页不解除屏蔽。 */
-internal object AuthorBlacklistDialog {
+/** 独立 Activity 的内容与工作线程；生命周期由 Activity 显式管理，不创建黑名单 Dialog。 */
+internal object AuthorBlacklistPage {
+    class Page(val view: View, val refresh: () -> Unit, val dispose: () -> Unit, val save: (Bundle) -> Unit)
     private class Cell(val row: LinearLayout, val image: ImageView, val name: TextView,
         val detail: TextView, val visit: TextView, val remove: TextView)
 
-    fun show(activity: Activity, onChanged: () -> Unit) {
+    fun create(activity: Activity, savedState: Bundle?): Page {
         val store = ConfigStoreRegistry.store
-        val dialog = UiKit.dialog(activity, fullScreen = true)
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(UiKit.colors(activity).surface)
         }
-        root.addView(UiKit.dialogHeader(activity, S.AUTHOR_BLACKLIST(), null) { dialog.dismiss() })
+        val header = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(UiKit.textButton(activity, "‹").apply {
+            contentDescription = C.BACK()
+            textSize = 28f
+            setOnClickListener { activity.finish() }
+        }, LinearLayout.LayoutParams(UiKit.dp(activity, 56), UiKit.dp(activity, 56)))
+        header.addView(UiKit.sectionTitle(activity, S.AUTHOR_BLACKLIST()), LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(header)
         root.addView(UiKit.divider(activity))
         root.addView(UiKit.paragraph(activity, S.AUTHOR_BLACKLIST_HINT()))
         var closed = false
-        var search = ""
+        var search = savedState?.getString("blacklist_search").orEmpty()
         var entries = AuthorBlacklistRules.entries(store.get(ConfigKeys.FILTER_AUTHORS))
         var visible = entries
         var profiles = emptyMap<Long, AuthorProfileDao.Profile>()
@@ -68,6 +77,9 @@ internal object AuthorBlacklistDialog {
             adapter.notifyDataSetChanged()
         }
         var generation = 0
+        var launchingProfile = false
+        @Suppress("DEPRECATION")
+        var restoreList = savedState?.getParcelable<android.os.Parcelable>("blacklist_list")
         fun reload() {
             if (closed || activity.isFinishing || activity.isDestroyed) return
             entries = AuthorBlacklistRules.entries(store.get(ConfigKeys.FILTER_AUTHORS))
@@ -77,18 +89,23 @@ internal object AuthorBlacklistDialog {
             try { workers.execute {
                 val loaded = AuthorProfiles.query(ids)
                 activity.runOnUiThread {
-                    if (!closed && !activity.isFinishing && !activity.isDestroyed && request == generation) { profiles = loaded; filter() }
+                    if (!closed && !activity.isFinishing && !activity.isDestroyed && request == generation) {
+                        profiles = loaded; filter()
+                        restoreList?.let { list.onRestoreInstanceState(it); restoreList = null }
+                    }
                 }
             } } catch (_: java.util.concurrent.RejectedExecutionException) { }
         }
         fun visit(entry: AuthorBlacklistRules.Entry) {
-            if (closed || activity.isFinishing || activity.isDestroyed) return
+            if (closed || launchingProfile || !ForegroundActivityTracker.isResumed(activity)) return
             val id = entry.authorId ?: return
             if (AuthorBlacklistRules.entries(store.get(ConfigKeys.FILTER_AUTHORS)).none { it.rule == entry.rule }) {
                 reload(); return
             }
-            if (AuthorPreview.open(activity, id)) dialog.dismiss()
-            else Toast.makeText(activity, S.AUTHOR_BLACKLIST_OPEN_FAILED(), Toast.LENGTH_LONG).show()
+            // 作者页退出回到当前独立 Activity，保留搜索／滚动状态，不关闭黑名单页面。
+            launchingProfile = AuthorPreview.open(activity, id)
+            if (!launchingProfile)
+                Toast.makeText(activity, S.AUTHOR_BLACKLIST_OPEN_FAILED(), Toast.LENGTH_LONG).show()
         }
         adapter = object : BaseAdapter() {
             override fun getCount() = visible.size
@@ -141,7 +158,7 @@ internal object AuthorBlacklistDialog {
                         S.AUTHOR_BLACKLIST_REMOVE(), danger = true) {
                         if (closed || activity.isFinishing || activity.isDestroyed) return@show
                         store.put(ConfigKeys.FILTER_AUTHORS, AuthorBlacklistRules.remove(store.get(ConfigKeys.FILTER_AUTHORS), entry.rule))
-                        onChanged(); reload()
+                        reload()
                     }
                 }
                 val url = profile?.avatarUrl
@@ -164,7 +181,7 @@ internal object AuthorBlacklistDialog {
                 return cell.row
             }
         }
-        val searchField = UiKit.inputField(activity, "", S.AUTHOR_BLACKLIST_SEARCH(), singleLine = true) { search = it.trim(); filter() }
+        val searchField = UiKit.inputField(activity, search, S.AUTHOR_BLACKLIST_SEARCH(), singleLine = true) { search = it.trim(); filter() }
         root.addView(searchField, LinearLayout.LayoutParams(-1, -2).apply {
             marginStart = UiKit.dp(activity, 16); marginEnd = UiKit.dp(activity, 16)
         })
@@ -174,25 +191,27 @@ internal object AuthorBlacklistDialog {
                 val current = store.get(ConfigKeys.FILTER_AUTHORS)
                 if (AuthorBlacklistRules.entries(current).none { it.authorId == id }) {
                     store.put(ConfigKeys.FILTER_AUTHORS, RuleAppender.append(current, listOf(id.toString())))
-                    onChanged(); reload()
+                    reload()
                 }
             }
         })
         root.addView(UiKit.buttonRow(activity, S.AUTHOR_BLACKLIST_EDIT()) {
             FilterRuleDialog.show(activity, S.AUTHOR_BLACKLIST_EDIT(), S.SAMPLE_CREATORS(), store.get(ConfigKeys.FILTER_AUTHORS)) {
                 if (closed || activity.isFinishing || activity.isDestroyed) return@show
-                store.put(ConfigKeys.FILTER_AUTHORS, it); onChanged(); reload()
+                store.put(ConfigKeys.FILTER_AUTHORS, it); reload()
             }
         })
         root.addView(empty)
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         list.emptyView = empty
         list.adapter = adapter
-        dialog.setOnDismissListener { closed = true; workers.shutdownNow(); images.evictAll(); onChanged() }
-        dialog.setContentView(root)
-        dialog.show()
-        UiKit.styleFullScreenWindow(dialog)
         reload()
+        return Page(root, { launchingProfile = false; reload() }, {
+            closed = true; generation++; workers.shutdownNow(); images.evictAll()
+        }, { state ->
+            state.putString("blacklist_search", searchField.text.toString())
+            state.putParcelable("blacklist_list", restoreList ?: list.onSaveInstanceState())
+        })
     }
 
     private fun add(activity: Activity, onAdd: (Long) -> Unit) {

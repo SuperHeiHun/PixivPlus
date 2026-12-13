@@ -2,6 +2,15 @@ package com.heihun.pixivplus.core.i18n
 
 internal object SettingsText {
     val MODULE = Text("settings.module")
+    val ID_JUMP = Text("settings.id_jump")
+    val ID_JUMP_HINT = Text("settings.id_jump_hint")
+    val ID_JUMP_TYPE = Text("settings.id_jump_type")
+    val ID_JUMP_AUTHOR = Text("settings.id_jump_author")
+    val ID_JUMP_ILLUST = Text("settings.id_jump_illust")
+    val ID_JUMP_NOVEL = Text("settings.id_jump_novel")
+    val ID_JUMP_INPUT = Text("settings.id_jump_input")
+    val ID_JUMP_OPEN = Text("settings.id_jump_open")
+    val ID_JUMP_ERROR = Text("settings.id_jump_error")
     val HOME_SUBTITLE = Text("settings.home_subtitle")
     val HOME_HINT = Text("settings.home_hint")
     val FEATURES_SECTION = Text("settings.features_section")

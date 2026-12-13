@@ -14,6 +14,7 @@ object FeatureRegistry {
         features.clear()
         watchedKeys.clear()
         com.heihun.pixivplus.core.task.TaskNavigation.install(host)
+        com.heihun.pixivplus.ui.AuthorBlacklistActivity.install(host)
 
         features.add(com.heihun.pixivplus.feature.ads.AdsFeature())
         features.add(com.heihun.pixivplus.feature.filter.FilterFeature())
@@ -34,6 +35,7 @@ object FeatureRegistry {
         features.add(com.heihun.pixivplus.feature.confirm.InteractionConfirmFeature())
         features.add(com.heihun.pixivplus.feature.reconnect.NetworkReconnectFeature())
         features.add(com.heihun.pixivplus.feature.link.LinkNavigationFeature())
+        features.add(com.heihun.pixivplus.feature.navigation.IdJumpFeature())
         features.add(com.heihun.pixivplus.feature.pawchive.PawchiveSearchFeature())
 
         for (feature in features) {

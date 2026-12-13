@@ -129,8 +129,22 @@ object SettingsPanelBuilder {
             }
             val onLanguageChanged = { if (dialog.isShowing) showScreen(current) }
             I18n.addListener(onLanguageChanged)
+            // 独立黑名单页退出后更新规则摘要；不持有跨页面返回闭包或重开黑名单。
+            val lifecycle = object : android.app.Application.ActivityLifecycleCallbacks {
+                override fun onActivityResumed(resumed: Activity) {
+                    if (resumed === activity && dialog.isShowing && current == Screen.FILTERS) showScreen(current)
+                }
+                override fun onActivityDestroyed(destroyed: Activity) { if (destroyed === activity) dialog.dismiss() }
+                override fun onActivityCreated(activity: Activity, state: android.os.Bundle?) { }
+                override fun onActivityStarted(activity: Activity) { }
+                override fun onActivityPaused(activity: Activity) { }
+                override fun onActivityStopped(activity: Activity) { }
+                override fun onActivitySaveInstanceState(activity: Activity, state: android.os.Bundle) { }
+            }
+            activity.application.registerActivityLifecycleCallbacks(lifecycle)
             dialog.setOnDismissListener {
                 I18n.removeListener(onLanguageChanged)
+                activity.application.unregisterActivityLifecycleCallbacks(lifecycle)
                 scrollPositions.clear()
             }
             showScreen(initialScreen)
@@ -259,6 +273,7 @@ object SettingsPanelBuilder {
 
         body.addView(UiKit.sectionTitle(activity, S.OTHER_SECTION()))
         val others = UiKit.card(activity)
+        others.addView(UiKit.menuRow(activity, S.ID_JUMP(), S.ID_JUMP_HINT()) { IdJumpDialog.show(activity) })
         addMenuRow(others, activity, S.CACHE(), S.CACHE_HINT(), Screen.CACHE, open)
         addMenuRow(others, activity, S.DIAGNOSTICS(), diagnosticsSummary(), Screen.DIAGNOSTICS, open)
         addMenuRow(others, activity, S.ABOUT(), aboutSummary(), Screen.ABOUT, open)
@@ -686,7 +701,8 @@ object SettingsPanelBuilder {
         addRow(
             card,
             UiKit.selectRow(activity, S.AUTHOR_BLACKLIST(), filterSummary(configText(ConfigKeys.FILTER_AUTHORS))) {
-                AuthorBlacklistDialog.show(activity) { renderFilterCard(activity, card) }
+                if (!com.heihun.pixivplus.ui.AuthorBlacklistActivity.open(activity))
+                    Toast.makeText(activity, C.NOT_READY(), Toast.LENGTH_LONG).show()
             }
         )
         addRow(
