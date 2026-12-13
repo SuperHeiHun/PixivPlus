@@ -32,6 +32,21 @@ internal data class FilterWork(
 }
 
 internal object DetailFilterPolicy {
+    fun containsIdentity(items: List<*>, item: Any): Boolean = items.any { it === item }
+
+    /** 按切换方向查找，走到边界时退回反方向最近的可见项；不循环、不改分页数据。 */
+    fun nextVisible(count: Int, selected: Int, direction: Int, blocked: (Int) -> Boolean): Int? {
+        if (selected !in 0 until count || direction !in listOf(-1, 1) || !blocked(selected)) return null
+        for (step in listOf(direction, -direction)) {
+            var index = selected + step
+            while (index in 0 until count) {
+                if (!blocked(index)) return index
+                index += step
+            }
+        }
+        return null
+    }
+
     /** 锚点被移除时先找后继，再找前驱；0 表示广告等非作品项。 */
     fun restoreIndex(oldIds: List<Long>, anchor: Int, newIds: List<Long>): Int? {
         if (newIds.isEmpty() || anchor !in oldIds.indices) return null

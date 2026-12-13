@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +19,7 @@ import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.net.FilterWork
+import com.heihun.pixivplus.core.net.DetailFilterPolicy
 import com.heihun.pixivplus.core.net.PayloadProcessor
 import com.heihun.pixivplus.core.util.DetailPagerResolver
 import com.heihun.pixivplus.core.util.ReflectUtil
@@ -45,13 +48,26 @@ internal object DetailFilterController {
     private class Page(val activity: WeakReference<Activity>, var work: FilterWork,
         val toolbar: WeakReference<View>) {
         var mask = WeakReference<View>(null)
-        var layout: View.OnLayoutChangeListener? = null
+        var toolbarBackground: Drawable? = null
+        var toolbarElevation = 0f
+        var toolbarTranslationZ = 0f
+        var toolbarChanged = false
         val accessibility = WeakHashMap<View, Int>()
+    }
+    private class PagerState {
+        var selected: Int? = null
+        var direction = 1
+        var switching = false
+        var redirect: Int? = null
+        var generation = 0L
+        var queued = false
     }
     private val pending = LinkedHashMap<String, Ticket>()
     private val sessions = ArrayList<Session>()
     private val detailSessions = WeakHashMap<Activity, Session>()
     private val pages = WeakHashMap<ViewGroup, Page>()
+    private val pagers = WeakHashMap<Activity, PagerState>()
+    private var foreground = WeakReference<Activity>(null)
 
     fun install(host: Host) {
         if (installed || host.versionName != "6.192.1") return
@@ -61,6 +77,28 @@ internal object DetailFilterController {
         val create = ReflectUtil.findMethod(fragment, "onCreateView", android.view.LayoutInflater::class.java,
             ViewGroup::class.java, Bundle::class.java) ?: return
         val destroy = ReflectUtil.findMethod(fragment, "onDestroyView") ?: return
+        val base = ReflectUtil.loadClass(host.classLoader, "xd0") ?: return
+        val selected = ReflectUtil.findMethod(base, "onPageSelected", Int::class.javaPrimitiveType!!) ?: return
+        XposedBridge.hookMethod(selected, object : XC_MethodHook() {
+            override fun afterHookedMethod(param: MethodHookParam) = guarded {
+                val activity = param.thisObject as? Activity ?: return@guarded
+                val index = param.args.firstOrNull() as? Int ?: return@guarded
+                val state = pagers.getOrPut(activity) { PagerState() }
+                val previous = state.selected
+                state.selected = index
+                state.generation++
+                state.queued = false
+                if (state.redirect == index) {
+                    state.redirect = null
+                    return@guarded // 模块定位不当作一次反向滑动，避免边界跳回时来回循环。
+                }
+                state.redirect = null
+                if (previous == null || previous == index) return@guarded
+                state.direction = if (index > previous) 1 else -1
+                state.switching = true
+                skipBlocked(activity, state)
+            }
+        })
         // 该导航器保留原列表对象，能精确关联列表，而不是从相似作品猜测来源。
         for (method in navigator.declaredMethods.filter { it.returnType == Intent::class.java && it.name in setOf("a", "b") }) {
             XposedBridge.hookMethod(method, object : XC_MethodHook() {
@@ -106,7 +144,7 @@ internal object DetailFilterController {
         XposedBridge.hookMethod(destroy, object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) = guarded {
                 val root = call(param.thisObject, "getView") as? ViewGroup ?: return@guarded
-                pages.remove(root)?.let { clearMask(root, it) }
+                pages.remove(root)?.let { clearMask(it) }
             }
         })
         // 详情网络更新后的完整标签、译名与简介可能比初始列表实体更齐全。
@@ -123,6 +161,8 @@ internal object DetailFilterController {
                         if (parent is ViewGroup && page != null && page.work.id == work.id) {
                             page.work = work
                             update(parent, page)
+                            page.activity.get()?.let { activity -> pagers[activity]?.takeIf { it.switching }
+                                ?.let { skipBlocked(activity, it) } }
                             break
                         }
                         parent = parent.parent
@@ -144,6 +184,7 @@ internal object DetailFilterController {
                 refreshMasks()
             }
             override fun onActivityResumed(activity: Activity) = guarded {
+                foreground = WeakReference(activity)
                 refreshMasks()
                 val returning = sessions.filter { it.source.get() === activity &&
                     (it.finished || it.detail.get()?.isFinishing == true) }
@@ -159,12 +200,17 @@ internal object DetailFilterController {
             }
             override fun onActivityDestroyed(activity: Activity) = guarded {
                 detailSessions.remove(activity)?.finished = true
+                pagers.remove(activity)
+                if (foreground.get() === activity) foreground.clear()
                 pages.entries.filter { it.value.activity.get() === activity }.forEach { (root, page) ->
-                    clearMask(root, page); pages.remove(root)
+                    clearMask(page); pages.remove(root)
                 }
                 sessions.removeAll { it.source.get() == null || it.source.get() === activity }
             }
-            override fun onActivityPaused(activity: Activity) { }
+            override fun onActivityPaused(activity: Activity) = guarded {
+                if (foreground.get() === activity) foreground.clear()
+                pagers[activity]?.let { it.generation++; it.queued = false }
+            }
             override fun onActivityStarted(activity: Activity) { }
             override fun onActivityStopped(activity: Activity) { }
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) { }
@@ -180,12 +226,30 @@ internal object DetailFilterController {
             guarded {
                 val next = signature()
                 if (force || next != lastSignature) {
+                    if (next != lastSignature) pagers.values.forEach {
+                        it.generation++; it.queued = false; it.switching = false
+                    }
                     lastSignature = next
                     refreshMasks()
                 }
             }
         }
         if (Looper.myLooper() == Looper.getMainLooper()) refresh() else main.post { refresh() }
+    }
+
+    /** 列表快捷屏蔽确认后更新触发该操作的精确列表，避免只修改规则但保留旧卡片。 */
+    fun authorBlockedInList(activity: Activity, entity: Any) = guarded {
+        if (activity.javaClass.name in details || activity.isFinishing || activity.isDestroyed) return@guarded
+        val anchor = DetailListReturn.capture(activity, null, null, entity)
+        if (anchor == null) {
+            ModuleLog.i("DetailFilter", "quick-block source list not adapted; no forced reload")
+            return@guarded
+        }
+        // 配置通知已重载规则；延后到确认弹窗结束，仍校验原列表／布局实例。
+        activity.window.decorView.post {
+            guarded { DetailListReturn.refresh(activity, anchor, PayloadProcessor.rules,
+                AuthorPreview.pagePermit(activity)?.author) }
+        }
     }
 
     private fun prepare(source: Activity, intent: Intent, list: List<*>?, id: Long?) {
@@ -206,20 +270,17 @@ internal object DetailFilterController {
     }
     private fun update(root: ViewGroup, page: Page) {
         val activity = page.activity.get() ?: return
-        if (activity.isDestroyed || activity.isFinishing) { clearMask(root, page); return }
-        val session = detailSessions[activity]
-        val source = session?.source?.get()
-        val permit = session?.permit
-        // 新增作者屏蔽规则时，不让进入时的预览豁免压过用户的屏蔽操作。
-        val preview = permit?.takeIf { source != null && session?.entry?.authors == signature().authors &&
-            AuthorPreview.retainsPermit(source, it) }?.author
-        if (!page.work.matches(PayloadProcessor.rules, preview)) { clearMask(root, page); return }
+        if (activity.isDestroyed || activity.isFinishing) { clearMask(page); return }
+        if (!page.work.matches(PayloadProcessor.rules, previewAuthor(activity))) { clearMask(page); return }
         (page.mask.get() as? FrameLayout)?.let {
             (it.getChildAt(0) as? TextView)?.text = W.FILTERED_WORK()
             return
         }
         val toolbar = page.toolbar.get()
-        val mask = FrameLayout(root.context).apply {
+        // 工具栏位于全屏 CoordinatorLayout 内。遮罩与工具栏同父级，覆盖到顶部；
+        // 工具栏本身改为不透明并置于遮罩之上，不再为透明工具栏留出漏图区域。
+        val container = toolbar?.parent as? ViewGroup ?: root
+        val mask = FrameLayout(container.context).apply {
             setBackgroundColor(Color.rgb(24, 24, 24))
             isClickable = true // 阻止操作底层作品；父 ViewPager 仍可拦截横向手势。
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -232,38 +293,82 @@ internal object DetailFilterController {
             }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         page.mask = WeakReference(mask)
-        mask.elevation = (0 until root.childCount).maxOfOrNull { root.getChildAt(it).elevation }?.plus(1f) ?: 1f
-        root.addView(mask, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // 为返回／菜单工具栏留出顶部区域；不遮住整个 Activity 的导航。
-        positionMask(root, page)
-        page.layout = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-            if (view is ViewGroup) positionMask(view, page)
-        }.also { root.addOnLayoutChangeListener(it) }
-        for (index in 0 until root.childCount) {
-            val child = root.getChildAt(index)
+        mask.elevation = (0 until container.childCount).maxOfOrNull { container.getChildAt(it).elevation +
+            container.getChildAt(it).translationZ }?.plus(1f) ?: 1f
+        container.addView(mask, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (toolbar != null) {
+            page.toolbarBackground = toolbar.background
+            page.toolbarElevation = toolbar.elevation
+            page.toolbarTranslationZ = toolbar.translationZ
+            page.toolbarChanged = true
+            toolbar.background = ColorDrawable(Color.rgb(24, 24, 24)) // 不修改原共享背景 Drawable。
+            toolbar.elevation = mask.elevation + 1f
+            toolbar.translationZ = mask.elevation + 1f
+        }
+        for (index in 0 until container.childCount) {
+            val child = container.getChildAt(index)
             if (child === mask || child === toolbar || contains(child, toolbar)) continue
             page.accessibility[child] = child.importantForAccessibility
             child.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
         mask.bringToFront()
+        toolbar?.bringToFront()
     }
-    private fun clearMask(root: ViewGroup, page: Page) {
-        page.layout?.let { root.removeOnLayoutChangeListener(it) }
-        page.layout = null
-        page.mask.get()?.let { root.removeView(it) }
+    private fun clearMask(page: Page) {
+        page.mask.get()?.let { (it.parent as? ViewGroup)?.removeView(it) }
         page.mask.clear()
+        if (page.toolbarChanged) {
+            page.toolbar.get()?.let {
+                it.background = page.toolbarBackground
+                it.elevation = page.toolbarElevation
+                it.translationZ = page.toolbarTranslationZ
+            }
+            page.toolbarBackground = null
+            page.toolbarChanged = false
+        }
         page.accessibility.forEach { (view, original) -> view.importantForAccessibility = original }
         page.accessibility.clear()
     }
-    private fun positionMask(root: ViewGroup, page: Page) {
-        val mask = page.mask.get() ?: return
-        val toolbar = page.toolbar.get() ?: return
-        val params = mask.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-        val rootAt = IntArray(2); val barAt = IntArray(2)
-        root.getLocationInWindow(rootAt); toolbar.getLocationInWindow(barAt)
-        val margin = (barAt[1] - rootAt[1] + toolbar.height).coerceAtLeast(
-            (56 * root.resources.displayMetrics.density).toInt())
-        if (params.topMargin != margin) { params.topMargin = margin; mask.layoutParams = params }
+    private fun previewAuthor(activity: Activity): Long? {
+        val session = detailSessions[activity] ?: return null
+        val source = session.source.get() ?: return null
+        val permit = session.permit ?: return null
+        return permit.takeIf { session.entry.authors == signature().authors && AuthorPreview.retainsPermit(source, it) }?.author
+    }
+    private fun skipBlocked(activity: Activity, state: PagerState) {
+        if (state.queued || !state.switching || activity.isFinishing || activity.isDestroyed) return
+        val index = DetailPagerResolver.currentIndex(activity) ?: return
+        if (state.selected != index) return
+        val work = DetailPagerResolver.itemAt(activity, index)?.let { FilterEntityReader.work(it) } ?: return
+        if (!blocked(activity, work)) return
+        val pager = ReflectUtil.readField(ReflectUtil.readField(activity, "E"), "i") as? View ?: return
+        val generation = state.generation
+        val id = work.id
+        state.queued = true
+        // 离开 onPageSelected 的宿主回调栈后定位，不删分页项，不平滑播放中间命中项。
+        pager.post {
+            guarded {
+                if (pagers[activity] !== state || state.generation != generation) return@guarded
+                state.queued = false
+                if (foreground.get() !== activity || activity.isFinishing || activity.isDestroyed ||
+                    DetailPagerResolver.currentIndex(activity) != index || DetailPagerResolver.currentIllustId(activity) != id) return@guarded
+                val adapter = ReflectUtil.readField(activity, "D") ?: return@guarded
+                val count = call(adapter, "getCount") as? Int ?: return@guarded
+                val target = DetailFilterPolicy.nextVisible(count, index, state.direction) { candidate ->
+                    val item = FilterEntityReader.work(DetailPagerResolver.itemAt(activity, candidate))
+                    item != null && blocked(activity, item)
+                } ?: return@guarded
+                val method = ReflectUtil.findMethod(pager.javaClass, "setCurrentItem", Int::class.javaPrimitiveType!!,
+                    Boolean::class.javaPrimitiveType!!) ?: return@guarded
+                state.redirect = target
+                ReflectUtil.invoke(pager, method, target, false)
+                if (DetailPagerResolver.currentIndex(activity) != target) state.redirect = null
+            }
+        }
+    }
+    private fun blocked(activity: Activity, work: FilterWork): Boolean {
+        val complete = pages.values.firstOrNull { it.activity.get() === activity && it.work.id == work.id }?.work ?: work
+        return complete.matches(PayloadProcessor.rules, previewAuthor(activity))
     }
     private fun contains(view: View, target: View?): Boolean {
         if (target == null) return false

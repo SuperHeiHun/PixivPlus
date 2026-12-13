@@ -83,7 +83,7 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
                 authorAccount = EntityReader.authorAccount(entity),
                 tags = EntityReader.tags(entity)
             )
-            blockAuthor(activity, snapshot)
+            blockAuthor(activity, snapshot, entity)
         }
         hookToolbarListener(host)
         hookCaptionView(host)
@@ -462,7 +462,8 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
 
     private fun blockAuthor(
         targetActivity: Activity? = currentActivity,
-        snapshot: com.heihun.pixivplus.core.WorkSnapshot? = resolveSnapshot()
+        snapshot: com.heihun.pixivplus.core.WorkSnapshot? = resolveSnapshot(),
+        sourceEntity: Any? = null
     ) {
         val activity = targetActivity ?: return
         if (!isEnabled(ConfigStoreRegistry.store)) return
@@ -476,6 +477,7 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
         // 优先 UID 精确规则；实体缺失时退回名称 / 账号（旧规则仍按名称匹配）。
         val rule = authorId?.toString() ?: fallbackName!!
         if (ruleExists(ConfigStoreRegistry.store.get(ConfigKeys.FILTER_AUTHORS), rule)) {
+            sourceEntity?.let { com.heihun.pixivplus.feature.filter.DetailFilterController.authorBlockedInList(activity, it) }
             toast(activity, W.CREATOR_ALREADY_MUTED())
             return
         }
@@ -493,6 +495,10 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
             }
             val current = ConfigStoreRegistry.store.get(ConfigKeys.FILTER_AUTHORS)
             ConfigStoreRegistry.store.put(ConfigKeys.FILTER_AUTHORS, RuleAppender.append(current, listOf(rule)))
+            if (sourceEntity != null && com.heihun.pixivplus.core.net.FilterRules.parse(
+                    ConfigStoreRegistry.store.get(ConfigKeys.FILTER_AUTHORS)).contains(rule)) {
+                com.heihun.pixivplus.feature.filter.DetailFilterController.authorBlockedInList(activity, sourceEntity)
+            }
             toast(activity, if (authorId != null) W.MUTED_UID(authorId) else W.MUTED_CREATOR(fallbackName))
             ModuleLog.i(displayName, "block-by-author appended rule=$rule")
         }

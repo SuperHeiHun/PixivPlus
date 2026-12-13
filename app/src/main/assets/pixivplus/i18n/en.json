@@ -515,7 +515,7 @@
     "work.mute_uid_note": "Filter ‘%2$s’ by UID %1$d. Their works will be hidden from lists such as recommendations and search.\nYou can undo this in PixivPlus settings → Filter rules.",
     "work.muted_creator": "Creator filtered: %1$s",
     "work.muted_title": "Title filtered: %1$s",
-    "work.filtered_work": "This work is filtered\nSwipe to another work or return to the list",
+    "work.filtered_work": "This work is filtered\nSwipe to skip filtered works, or return to the list",
     "work.muted_uid": "Creator filtered by UID: %1$d",
     "work.no_creator": "Could not find the creator",
     "work.no_selected_tags": "No tags selected",

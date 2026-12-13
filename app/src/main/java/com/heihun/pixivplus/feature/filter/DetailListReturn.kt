@@ -1,6 +1,7 @@
 package com.heihun.pixivplus.feature.filter
 
 import android.app.Activity
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import com.heihun.pixivplus.core.log.ModuleLog
@@ -20,15 +21,17 @@ internal object DetailListReturn {
         val offset: Int
     )
 
-    fun capture(source: Activity, launchList: List<*>?, workId: Long?): Anchor? {
+    fun capture(source: Activity, launchList: List<*>?, workId: Long?, sourceEntity: Any? = null): Anchor? {
         val candidates = ArrayList<Anchor>()
         visit(source.window?.decorView) { view ->
-            if (view !is ViewGroup || !view.isShown || !isRecycler(view)) return@visit
+            if (view !is ViewGroup || !view.isShown || !view.getGlobalVisibleRect(Rect()) || !isRecycler(view)) return@visit
             val adapter = call(view, "getAdapter") ?: return@visit
             if (!isHostAdapter(adapter)) return@visit
             val data = ReflectUtil.readField(adapter, "j") as? List<*> ?: return@visit
             // 不靠当前前台页、相似 UID 或列表内容猜来源。
-            if (launchList != null) {
+            if (sourceEntity != null) {
+                if (!DetailFilterPolicy.containsIdentity(data, sourceEntity)) return@visit
+            } else if (launchList != null) {
                 if (data !== launchList) return@visit
             } else if (workId == null || data.none { FilterEntityReader.work(it)?.id == workId }) return@visit
             val manager = call(view, "getLayoutManager") ?: return@visit

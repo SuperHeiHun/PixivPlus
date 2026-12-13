@@ -132,7 +132,7 @@ try {
         Get-Content -LiteralPath $Log -Tail 40 | ForEach-Object { Write-Host $_ }
         throw "构建失败（退出码 $code），未安装。"
     }
-    [xml]$lint = Get-Content "app/build-i18n-verify/reports/lint-results-debug.xml" -Raw
+    [xml]$lint = Get-Content "app/build-i18n-verify/reports/lint-results-debug.xml" -Raw -Encoding UTF8
     if (@($lint.issues.issue | Where-Object { $_.severity -in @("Error", "Fatal") }).Count -gt 0) {
         throw "lint 存在错误，未安装。"
     }
@@ -140,7 +140,7 @@ try {
     $reports = @(Get-ChildItem "app/build-i18n-verify/test-results/testDebugUnitTest/TEST-*.xml")
     if ($reports.Count -eq 0) { throw "未找到单元测试结果，未安装。" }
     foreach ($report in $reports) {
-        [xml]$suite = Get-Content -LiteralPath $report.FullName -Raw
+        [xml]$suite = Get-Content -LiteralPath $report.FullName -Raw -Encoding UTF8
         if ([int]$suite.testsuite.failures -gt 0 -or [int]$suite.testsuite.errors -gt 0) {
             throw "单元测试失败，未安装。"
         }

@@ -4,6 +4,57 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DetailFilterPolicyTest {
+    private fun next(items: List<Boolean>, selected: Int, direction: Int) =
+        DetailFilterPolicy.nextVisible(items.size, selected, direction) { items[it] }
+
+    @Test fun forwardSwipeSkipsConsecutiveBlockedWorks() {
+        assertEquals(3, next(listOf(false, true, true, false), 1, 1))
+    }
+    @Test fun backwardSwipeSkipsConsecutiveBlockedWorks() {
+        assertEquals(0, next(listOf(false, true, true, false), 2, -1))
+    }
+    @Test fun visibleSelectionDoesNotJump() {
+        assertNull(next(listOf(false, true, false), 0, 1))
+        assertNull(next(listOf(false, true, false), 2, -1))
+    }
+    @Test fun blockedEndReturnsToNearestVisibleWorkWithoutWrapping() {
+        assertEquals(0, next(listOf(false, true, true), 2, 1))
+        assertEquals(2, next(listOf(true, true, false), 0, -1))
+    }
+    @Test fun allBlockedOrSingleBlockedWorkStaysMasked() {
+        assertNull(next(listOf(true, true, true), 1, 1))
+        assertNull(next(listOf(true), 0, -1))
+        assertNull(next(emptyList(), 0, 1))
+    }
+    @Test fun invalidSkipIndexAndDirectionAreRejected() {
+        assertNull(next(listOf(true, false), -1, 1))
+        assertNull(next(listOf(true, false), 2, -1))
+        assertNull(next(listOf(true, false), 0, 0))
+        assertNull(next(listOf(true, false), 0, 2))
+    }
+    @Test fun skipUsesTheSameKeywordTagAndAuthorRules() {
+        val works = listOf(FilterWork(1, authorId = 123), FilterWork(2, title = "blocked"),
+            FilterWork(3, tags = listOf("blocked" to null)), FilterWork(4, authorId = 456))
+        val rules = rules(authors = listOf("123"), keywords = listOf("blocked"), tags = listOf("blocked"))
+        assertEquals(3, DetailFilterPolicy.nextVisible(works.size, 0, 1) { works[it].matches(rules) })
+        assertEquals(0, DetailFilterPolicy.nextVisible(works.size, 1, -1) { works[it].matches(rules, 123) })
+    }
+    @Test fun quickBlockRequiresExactEntityNotEqualCopy() {
+        val original = FilterWork(1, authorId = 123)
+        val copy = original.copy()
+        assertTrue(DetailFilterPolicy.containsIdentity(listOf(original), original))
+        assertFalse(DetailFilterPolicy.containsIdentity(listOf(copy), original))
+        assertFalse(DetailFilterPolicy.containsIdentity(emptyList<Any>(), original))
+    }
+    @Test fun quickBlockRemovesAllWorksByAuthorAndRetainsOtherAuthors() {
+        val items = listOf(FilterWork(1, authorId = 123), FilterWork(2, authorId = 456), FilterWork(3, authorId = 123))
+        assertEquals(listOf(2L), items.filterNot { it.matches(rules(authors = listOf("123"))) }.map { it.id })
+    }
+    @Test fun quickBlockKeepsViewportAtNextSurvivor() {
+        assertEquals(0, DetailFilterPolicy.restoreIndex(listOf(1, 2, 3, 4), 0, listOf(2, 4)))
+        assertEquals(1, DetailFilterPolicy.restoreIndex(listOf(1, 2, 3, 4), 2, listOf(2, 4)))
+    }
+
     private fun rules(keywords: List<String> = emptyList(), tags: List<String> = emptyList(),
         authors: List<String> = emptyList(), sensitive: Boolean = false) = FilterRules(keywords, tags, authors, sensitive)
 
