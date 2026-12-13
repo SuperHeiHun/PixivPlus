@@ -19,23 +19,28 @@ import java.util.WeakHashMap
 internal object AuthorPreview {
     private const val PROFILE = "jp.pxv.android.feature.userprofile.activity.UserProfileActivity"
     private const val EXTRA = "pixivplus_author_preview_token"
+    private const val WORKS_EXTRA = "pixivplus_author_preview_works_token"
     private val detailPages = setOf("jp.pxv.android.feature.illustviewer.detail.IllustDetailSingleActivity",
         "jp.pxv.android.feature.illustviewer.detail.IllustDetailPagerActivity",
         "jp.pxv.android.feature.novelviewer.noveltext.NovelTextActivity")
     private data class Pending(val nonce: String, val author: Long, val time: Long)
     private data class Lease(val session: Long, val author: Long)
+    private data class RequestLease(val session: Long, val author: Long, val page: WeakReference<Activity>)
+    private class PageState(var creating: Boolean = true, var active: Boolean = false,
+        var model: WeakReference<Any> = WeakReference(null))
+    private data class WorksTicket(val nonce: String, val lease: Lease, val source: WeakReference<Activity>, val time: Long)
     private var pending: Pending? = null
     private var sequence = 0L
     private var current: Lease? = null
     private var owner = WeakReference<Activity>(null)
-    private var active = false
-    private var creating = false
+    private val pages = WeakHashMap<Activity, PageState>()
+    private var foreground = WeakReference<Activity>(null)
+    private var worksTicket: WorksTicket? = null
     private var installed = false
-    private var viewModel = WeakReference<Any>(null)
     private var continuationType: Class<*>? = null
-    private val requestOrigin = ThreadLocal<Lease?>()
-    private val calls = WeakHashMap<Any, Lease>()
-    private val bodies = WeakHashMap<Any, Lease>()
+    private val requestOrigin = ThreadLocal<RequestLease?>()
+    private val calls = WeakHashMap<Any, RequestLease>()
+    private val bodies = WeakHashMap<Any, RequestLease>()
 
     fun install(host: Host) {
         if (installed || host.versionName != "6.192.1") return
@@ -51,11 +56,14 @@ internal object AuthorPreview {
         val retrofitCall = ReflectUtil.loadClass(host.classLoader, "bo6") ?: return
         val createCall = ReflectUtil.findMethod(retrofitCall, "a") ?: return
         val profileModel = ReflectUtil.findMethod(profile, "m") ?: return
+        val works = ReflectUtil.loadClass(host.classLoader, AuthorPreviewPolicy.WORKS_ACTIVITY) ?: return
+        val worksCreate = ReflectUtil.findMethod(works, "onCreate", Bundle::class.java) ?: return
         continuationType = ReflectUtil.loadClass(host.classLoader, "bm1") ?: return
         XposedBridge.hookMethod(profileModel, object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 synchronized(this@AuthorPreview) {
-                    if (owner.get() === param.thisObject && param.result != null) viewModel = WeakReference(param.result)
+                    val state = pages[param.thisObject] ?: return
+                    if (param.result != null) state.model = WeakReference(param.result)
                 }
             }
         })
@@ -68,11 +76,12 @@ internal object AuthorPreview {
                 val origin = args.lastOrNull() ?: return
                 synchronized(this@AuthorPreview) {
                     val lease = current ?: return
-                    if (eligible() && belongsToPage(origin)) requestOrigin.set(lease)
+                    val page = foreground.get() ?: return
+                    if (eligible(page) && belongsToPage(origin, page)) requestOrigin.set(RequestLease(lease.session, lease.author, WeakReference(page)))
                 }
             }
             override fun afterHookedMethod(param: MethodHookParam) {
-                val previous = param.getObjectExtra(EXTRA) as? Lease
+                val previous = param.getObjectExtra(EXTRA) as? RequestLease
                 if (previous == null) requestOrigin.remove() else requestOrigin.set(previous)
             }
         })
@@ -89,14 +98,66 @@ internal object AuthorPreview {
                     clearSession()
                     current = Lease(++sequence, ticket.author)
                     owner = WeakReference(activity)
-                    creating = true
+                    pages[activity] = PageState()
+                    foreground = WeakReference(activity)
                 }
             }
             override fun afterHookedMethod(param: MethodHookParam) {
                 synchronized(this@AuthorPreview) {
                     if (owner.get() !== param.thisObject) return
-                    creating = false
+                    pages[param.thisObject]?.creating = false
                     if (param.hasThrowable()) clearSession()
+                }
+            }
+        })
+        // 只有从已授权根作者页发出的精确同 UID 全部作品跳转能继承会话。
+        val start = Activity::class.java.getDeclaredMethod("startActivity", Intent::class.java, Bundle::class.java)
+        XposedBridge.hookMethod(start, object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                val source = param.thisObject as? Activity ?: return
+                val intent = param.args[0] as? Intent ?: return
+                synchronized(this@AuthorPreview) {
+                    val lease = current ?: return
+                    if (!canLaunchWorks(source, intent, lease)) return
+                    val nonce = UUID.randomUUID().toString()
+                    worksTicket = WorksTicket(nonce, lease, WeakReference(source), SystemClock.elapsedRealtime())
+                    intent.putExtra(WORKS_EXTRA, nonce)
+                    param.setObjectExtra(WORKS_EXTRA, nonce)
+                }
+            }
+            override fun afterHookedMethod(param: MethodHookParam) {
+                if (!param.hasThrowable()) return
+                val nonce = param.getObjectExtra(WORKS_EXTRA) as? String ?: return
+                (param.args[0] as? Intent)?.removeExtra(WORKS_EXTRA)
+                synchronized(this@AuthorPreview) { if (worksTicket?.nonce == nonce) worksTicket = null }
+            }
+        })
+        XposedBridge.hookMethod(worksCreate, object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                val activity = param.thisObject as? Activity ?: return
+                val intent = activity.intent ?: return
+                val nonce = intent.getStringExtra(WORKS_EXTRA) ?: return
+                intent.removeExtra(WORKS_EXTRA)
+                synchronized(this@AuthorPreview) {
+                    val ticket = worksTicket ?: return
+                    if (ticket.nonce != nonce) return
+                    worksTicket = null
+                    val source = ticket.source.get() ?: return
+                    if (source !== owner.get() || source.isFinishing || source.isDestroyed ||
+                        SystemClock.elapsedRealtime() - ticket.time !in 0L..10000L ||
+                        !AuthorPreviewPolicy.canEnterWorks(ticket.lease.session, current?.session, ticket.lease.author,
+                            intent.getLongExtra("USER_ID", -1), activity.javaClass.name, workType(intent), true)) return
+                    pages[activity] = PageState()
+                    foreground = WeakReference(activity)
+                }
+            }
+            override fun afterHookedMethod(param: MethodHookParam) {
+                synchronized(this@AuthorPreview) {
+                    pages[param.thisObject]?.creating = false
+                    if (param.hasThrowable()) {
+                        pages.remove(param.thisObject)
+                        if (foreground.get() === param.thisObject) foreground.clear()
+                    }
                 }
             }
         })
@@ -107,11 +168,12 @@ internal object AuthorPreview {
                 val author = AuthorPreviewPolicy.requestAuthor(read(request, "method") as? String ?: return, url) ?: return
                 synchronized(this@AuthorPreview) {
                     val lease = current ?: return
-                    if (requestOrigin.get() == lease && author == lease.author && eligible()) param.setObjectExtra(EXTRA, lease)
+                    val origin = requestOrigin.get() ?: return
+                    if (valid(origin) && author == lease.author) param.setObjectExtra(EXTRA, origin)
                 }
             }
             override fun afterHookedMethod(param: MethodHookParam) {
-                val lease = param.getObjectExtra(EXTRA) as? Lease ?: return
+                val lease = param.getObjectExtra(EXTRA) as? RequestLease ?: return
                 val result = param.result ?: return
                 synchronized(this@AuthorPreview) { if (valid(lease)) calls[result] = lease }
             }
@@ -129,15 +191,23 @@ internal object AuthorPreview {
         })
         application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) = synchronized(this@AuthorPreview) {
-                if (owner.get() === activity) {
-                    if (ReflectUtil.readField(activity, "s") == current?.author) active = true else clearSession()
+                val state = pages[activity]
+                if (state != null) {
+                    val sameAuthor = if (owner.get() === activity) ReflectUtil.readField(activity, "s") == current?.author
+                        else AuthorPreviewPolicy.canEnterWorks(current?.session ?: 0, current?.session, current?.author ?: 0,
+                            activity.intent.getLongExtra("USER_ID", -1), activity.javaClass.name, workType(activity.intent), true)
+                    if (sameAuthor) { state.active = true; foreground = WeakReference(activity) } else clearSession()
                 } else if (current != null && activity.javaClass.name !in detailPages) clearSession()
             }
             override fun onActivityPaused(activity: Activity) = synchronized(this@AuthorPreview) {
-                if (owner.get() === activity) active = false
+                pages[activity]?.active = false
+                if (foreground.get() === activity) foreground.clear()
             }
             override fun onActivityDestroyed(activity: Activity) = synchronized(this@AuthorPreview) {
-                if (owner.get() === activity) clearSession()
+                if (owner.get() === activity) clearSession() else {
+                    pages.remove(activity)
+                    if (foreground.get() === activity) foreground.clear()
+                }
             }
             override fun onActivityCreated(activity: Activity, state: Bundle?) { }
             override fun onActivityStarted(activity: Activity) { }
@@ -165,7 +235,7 @@ internal object AuthorPreview {
 
     @Synchronized fun responseAuthor(body: Any): Long? = findLease(body, 0)?.takeIf { valid(it) }?.author
     /** Retrofit 等包装器仍委托原 ResponseBody；只沿该类型字段查找，找不到则不放行。 */
-    private fun findLease(body: Any, depth: Int): Lease? {
+    private fun findLease(body: Any, depth: Int): RequestLease? {
         bodies[body]?.let { return it }
         if (depth >= 3) return null
         var type: Class<*>? = body.javaClass
@@ -181,8 +251,8 @@ internal object AuthorPreview {
     }
     @Synchronized fun clear() { pending = null; clearSession() }
     private fun read(value: Any, method: String) = ReflectUtil.invoke(value, ReflectUtil.findMethod(value.javaClass, method))
-    private fun belongsToPage(origin: Any): Boolean {
-        val page = owner.get() ?: return false
+    private fun belongsToPage(origin: Any, page: Activity): Boolean {
+        val viewModel = pages[page]?.model ?: return false
         val continuation = continuationType ?: return false
         return com.heihun.pixivplus.core.net.AuthorPreviewOrigin.belongs(origin, isOwner = { value ->
             value === viewModel.get() || value === page ||
@@ -212,13 +282,24 @@ internal object AuthorPreview {
         }
         return false
     }
-    private fun eligible(): Boolean {
-        val page = owner.get() ?: return false
-        return (active || creating) && !page.isFinishing && !page.isDestroyed
+    private fun workType(intent: Intent): String? = (intent.getSerializableExtra("WORK_TYPE") as? Enum<*>)?.name
+    private fun canLaunchWorks(source: Activity, intent: Intent, lease: Lease): Boolean =
+        intent.component?.packageName == Host.PACKAGE && intent.selector == null &&
+            AuthorPreviewPolicy.canEnterWorks(lease.session, current?.session, lease.author,
+                intent.getLongExtra("USER_ID", -1), intent.component?.className, workType(intent),
+                source === owner.get() && foreground.get() === source && pages[source]?.active == true && eligible(source))
+    private fun eligible(page: Activity): Boolean {
+        val root = owner.get() ?: return false
+        val state = pages[page] ?: return false
+        return (state.active || state.creating) && foreground.get() === page &&
+            !root.isFinishing && !root.isDestroyed && !page.isFinishing && !page.isDestroyed
     }
-    private fun valid(lease: Lease) = AuthorPreviewPolicy.canUse(lease.session, current?.session,
-        lease.author, current?.author, eligible())
+    private fun valid(lease: RequestLease): Boolean {
+        val page = lease.page.get() ?: return false
+        return AuthorPreviewPolicy.canUsePage(lease.session, current?.session, lease.author, current?.author,
+            page, foreground.get(), eligible(page))
+    }
     private fun clearSession() {
-        current = null; owner.clear(); viewModel.clear(); active = false; creating = false; calls.clear(); bodies.clear()
+        current = null; owner.clear(); foreground.clear(); pages.clear(); worksTicket = null; calls.clear(); bodies.clear()
     }
 }

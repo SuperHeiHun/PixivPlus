@@ -152,4 +152,41 @@ class AuthorPreviewTest {
         assertEquals(old, Profile(123, null, null, null).merge(old))
         assertEquals(Profile(456, null, null, null), Profile(456, null, null, null).merge(old))
     }
+
+    @Test fun allWorksRequiresSameAuthorFromActiveAuthorizedRoot() {
+        for (type in listOf("ILLUST", "MANGA", "ILLUST_MANGA", "NOVEL")) {
+            assertTrue(AuthorPreviewPolicy.canEnterWorks(1, 1, 123, 123, AuthorPreviewPolicy.WORKS_ACTIVITY, type, true))
+        }
+        assertFalse(AuthorPreviewPolicy.canEnterWorks(1, 1, 123, 456, AuthorPreviewPolicy.WORKS_ACTIVITY, "ILLUST", true))
+        assertFalse(AuthorPreviewPolicy.canEnterWorks(1, 1, 123, 123, AuthorPreviewPolicy.WORKS_ACTIVITY, "ILLUST", false))
+    }
+    @Test fun ordinaryOrExpiredAllWorksNavigationDoesNotInherit() {
+        assertFalse(AuthorPreviewPolicy.canEnterWorks(1, null, 123, 123, AuthorPreviewPolicy.WORKS_ACTIVITY, "ILLUST", true))
+        assertFalse(AuthorPreviewPolicy.canEnterWorks(1, 2, 123, 123, AuthorPreviewPolicy.WORKS_ACTIVITY, "ILLUST", true))
+        assertFalse(AuthorPreviewPolicy.canEnterWorks(0, 0, 123, 123, AuthorPreviewPolicy.WORKS_ACTIVITY, "ILLUST", true))
+    }
+    @Test fun otherPagesAndWorkTypesDoNotInherit() {
+        for (page in listOf("jp.pxv.android.MainActivity", "jp.pxv.android.feature.userprofile.activity.UserProfileActivity",
+            "jp.pxv.android.feature.userwork.activity.UserWorkWithoutProfileActivity", "BookmarkActivity")) {
+            assertFalse(AuthorPreviewPolicy.canEnterWorks(1, 1, 123, 123, page, "ILLUST", true))
+        }
+        for (type in listOf(null, "BOOKMARK", "SEARCH", "illust")) {
+            assertFalse(AuthorPreviewPolicy.canEnterWorks(1, 1, 123, 123, AuthorPreviewPolicy.WORKS_ACTIVITY, type, true))
+        }
+    }
+    @Test fun sameAuthorRequestsCannotCrossPageInstances() {
+        val root = Any()
+        val works = Any()
+        assertTrue(AuthorPreviewPolicy.canUsePage(1, 1, 123, 123, works, works, true))
+        assertFalse(AuthorPreviewPolicy.canUsePage(1, 1, 123, 123, root, works, true))
+        assertFalse(AuthorPreviewPolicy.canUsePage(1, 1, 123, 123, works, Any(), true))
+    }
+    @Test fun worksPauseDestroyAndRootExitRejectOldResponses() {
+        val works = Any()
+        assertFalse(AuthorPreviewPolicy.canUsePage(1, 1, 123, 123, works, works, false))
+        assertFalse(AuthorPreviewPolicy.canUsePage(1, 1, 123, 123, works, null, true))
+        assertFalse(AuthorPreviewPolicy.canUsePage(1, null, 123, null, works, works, true))
+        assertFalse(AuthorPreviewPolicy.canUsePage(1, 2, 123, 123, works, works, true))
+        assertTrue(AuthorPreviewPolicy.canUsePage(1, 1, 123, 123, works, works, true))
+    }
 }
