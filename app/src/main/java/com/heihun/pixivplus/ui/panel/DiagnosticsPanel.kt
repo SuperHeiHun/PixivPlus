@@ -123,11 +123,11 @@ object DiagnosticsPanel {
         return if (Host.isMainProcess) P.MAIN_PROCESS(process) else P.CHILD_PROCESS(process)
     }
 
-    /** 新构建显示稳定源码指纹；兼容旧 APK 的数字时间戳，便于确认设备上的构建。 */
+    /** 关于与诊断共用源码指纹和构建日期；兼容旧 APK 的数字时间戳。 */
     fun moduleBuildLabel(): String {
         return try {
             val raw = com.heihun.pixivplus.BuildConfig.BUILD_FINGERPRINT
-            val ts = raw.toLongOrNull() ?: return raw
+            val ts = raw.toLongOrNull() ?: return "$raw\n${com.heihun.pixivplus.BuildConfig.BUILD_DATE}"
             val time = I18n.dateTime(ts)
             "$time ($raw)"
         } catch (_: Throwable) {

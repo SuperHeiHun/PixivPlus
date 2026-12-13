@@ -1,5 +1,8 @@
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 plugins {
     id("com.android.application")
@@ -16,7 +19,7 @@ val keystoreStorePassword = if (customKeystorePath == null) "pixivplus-public" e
 val keystoreKeyAlias = if (customKeystorePath == null) "pixivplus-public" else providers.environmentVariable("PLP_KEY_ALIAS").orNull
 val keystoreKeyPassword = if (customKeystorePath == null) "pixivplus-public" else providers.environmentVariable("PLP_KEY_PASSWORD").orNull
 
-// Source identity, not wall-clock time: unchanged inputs must leave BuildConfig up-to-date.
+// Source identity stays stable for unchanged inputs; BUILD_DATE separately records this build's time.
 // Include paths and lengths so renames/deletions and assets/config changes affect the identity.
 val sourceFingerprint = providers.provider {
     val sources = fileTree("src") {
@@ -42,6 +45,9 @@ val sourceFingerprint = providers.provider {
     "src-" + digest.digest().take(12).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
 
+// 同一次构建的 Debug/Release 使用相同日期，使用 24 小时制 HH。
+val buildDate = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH:mm:ss", Locale.ROOT))
+
 android {
     namespace = "com.heihun.pixivplus"
     compileSdk = 34
@@ -54,6 +60,7 @@ android {
         versionName = "1.1.2"
 
         buildConfigField("String", "BUILD_FINGERPRINT", "\"${sourceFingerprint.get()}\"")
+        buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
     }
 
     signingConfigs {
