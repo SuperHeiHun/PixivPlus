@@ -38,6 +38,7 @@ class FilterFeature : ConfigurableFeature("filter", "本地过滤", ConfigKeys.F
         val store = ConfigStoreRegistry.store
         if (!isEnabled(store)) {
             PayloadProcessor.rules = FilterRules.EMPTY
+            PayloadProcessor.searchAutoPagingEnabled = false
             return
         }
         PayloadProcessor.rules = FilterRules(
@@ -46,7 +47,12 @@ class FilterFeature : ConfigurableFeature("filter", "本地过滤", ConfigKeys.F
             authors = FilterRules.parse(store.get(ConfigKeys.FILTER_AUTHORS)),
             caseSensitive = store.get(ConfigKeys.FILTER_CASE_SENSITIVE),
             minimumViews = store.get(ConfigKeys.FILTER_MIN_VIEWS).toLongOrNull() ?: 0L,
-            minimumBookmarks = store.get(ConfigKeys.FILTER_MIN_BOOKMARKS).toLongOrNull() ?: 0L
+            minimumBookmarks = store.get(ConfigKeys.FILTER_MIN_BOOKMARKS).toLongOrNull() ?: 0L,
+            metricsSearchOnly = store.get(ConfigKeys.FILTER_METRICS_SEARCH_ONLY)
         )
+        PayloadProcessor.searchAutoPagingEnabled = store.get(ConfigKeys.FILTER_SEARCH_AUTO_PAGING)
+        com.heihun.pixivplus.core.net.SearchSupplementRateLimiter.intervalMillis =
+            com.heihun.pixivplus.core.net.SearchSupplementRate.intervalMillis(
+                store.get(ConfigKeys.FILTER_SEARCH_RATE_VALUE), store.get(ConfigKeys.FILTER_SEARCH_RATE_UNIT))
     }
 }

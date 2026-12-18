@@ -624,6 +624,28 @@ object SettingsPanelBuilder {
             card,
             metricThresholdRow(activity, card, S.FILTER_MIN_BOOKMARKS(), ConfigKeys.FILTER_MIN_BOOKMARKS)
         )
+        addRow(card, UiKit.switchRow(activity, S.FILTER_METRICS_SEARCH_ONLY(),
+            S.FILTER_METRICS_SEARCH_ONLY_HINT(), configValue(ConfigKeys.FILTER_METRICS_SEARCH_ONLY)) { checked ->
+                putConfig(ConfigKeys.FILTER_METRICS_SEARCH_ONLY, checked)
+            })
+        addRow(card, UiKit.switchRow(activity, S.FILTER_SEARCH_AUTO_PAGING(),
+            S.FILTER_SEARCH_AUTO_PAGING_HINT(), configValue(ConfigKeys.FILTER_SEARCH_AUTO_PAGING)) { checked ->
+                putConfig(ConfigKeys.FILTER_SEARCH_AUTO_PAGING, checked)
+            })
+        val searchRateUnit = configText(ConfigKeys.FILTER_SEARCH_RATE_UNIT)
+        val searchRateLabel = when (searchRateUnit) {
+            com.heihun.pixivplus.core.net.SearchSupplementRate.MINUTES -> S.FILTER_SEARCH_RATE_MINUTES()
+            com.heihun.pixivplus.core.net.SearchSupplementRate.PER_SECOND -> S.FILTER_SEARCH_RATE_PER_SECOND()
+            else -> S.FILTER_SEARCH_RATE_SECONDS()
+        }
+        addRow(card, UiKit.selectRow(activity, S.FILTER_SEARCH_RATE(),
+            "${configText(ConfigKeys.FILTER_SEARCH_RATE_VALUE)} $searchRateLabel") {
+            FilterSearchRateDialog.show(activity, configText(ConfigKeys.FILTER_SEARCH_RATE_VALUE), searchRateUnit) { value, unit ->
+                putConfig(ConfigKeys.FILTER_SEARCH_RATE_VALUE, value)
+                putConfig(ConfigKeys.FILTER_SEARCH_RATE_UNIT, unit)
+                renderFilterCard(activity, card)
+            }
+        })
         addRow(
             card,
             UiKit.switchRow(

@@ -55,7 +55,11 @@ object BackupManager {
         ConfigKeys.FILTER_AUTHORS.name,
         ConfigKeys.FILTER_CASE_SENSITIVE.name,
         ConfigKeys.FILTER_MIN_VIEWS.name,
-        ConfigKeys.FILTER_MIN_BOOKMARKS.name
+        ConfigKeys.FILTER_MIN_BOOKMARKS.name,
+        ConfigKeys.FILTER_METRICS_SEARCH_ONLY.name,
+        ConfigKeys.FILTER_SEARCH_AUTO_PAGING.name,
+        ConfigKeys.FILTER_SEARCH_RATE_VALUE.name,
+        ConfigKeys.FILTER_SEARCH_RATE_UNIT.name
     )
 
     data class BackupInfo(

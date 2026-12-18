@@ -60,6 +60,23 @@ class PayloadProcessorTest {
     }
 
     @Test
+    fun `search only metric threshold is applied only to search payloads`() {
+        PayloadProcessor.rules = FilterRules(emptyList(), emptyList(), emptyList(), false,
+            minimumViews = 100, metricsSearchOnly = true)
+        val payload = JSONObject().put("illusts", JSONArray()
+            .put(illust(1, "low", emptyList(), "a", "a").put("total_view", 10))
+            .put(illust(2, "high", emptyList(), "b", "b").put("total_view", 100)))
+            .toString()
+
+        assertNull(PayloadProcessor.process(payload))
+        val output = PayloadProcessor.process(payload, isSearchResponse = true)
+        assertNotNull(output)
+        val result = JSONObject(output!!).getJSONArray("illusts")
+        assertEquals(1, result.length())
+        assertEquals(2L, result.getJSONObject(0).getLong("id"))
+    }
+
+    @Test
     fun removesItemMatchingTag() {
         PayloadProcessor.rules = FilterRules(emptyList(), listOf("オリジナル"), emptyList(), false)
         val payload = feed(

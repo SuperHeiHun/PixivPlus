@@ -18,7 +18,8 @@ internal object DetailListReturn {
         val manager: WeakReference<Any>,
         val ids: List<Long>,
         val position: Int,
-        val offset: Int
+        val offset: Int,
+        val isSearchResults: Boolean
     )
 
     fun capture(source: Activity, launchList: List<*>?, workId: Long?, sourceEntity: Any? = null): Anchor? {
@@ -49,7 +50,8 @@ internal object DetailListReturn {
                 if (position !in ids.indices || ids[position] <= 0) null else position to child
             }.minByOrNull { it.first } ?: return@visit
             candidates.add(Anchor(WeakReference(view), WeakReference(adapter), WeakReference(manager),
-                ids, visible.first, visible.second.top - view.paddingTop))
+                ids, visible.first, visible.second.top - view.paddingTop,
+                com.heihun.pixivplus.core.net.SearchRequestPolicy.isSearchResultsActivity(source.javaClass.name)))
         }
         return candidates.singleOrNull()
     }
@@ -82,7 +84,9 @@ internal object DetailListReturn {
             val oldData = ReflectUtil.readField(adapter, "j") as? List<*> ?: return
             val oldInserted = ReflectUtil.readField(adapter, "k") as? List<*> ?: return
             val oldRendered = ReflectUtil.readField(adapter, "i") ?: return
-            val keep: (Any?) -> Boolean = { item -> FilterEntityReader.work(item)?.matches(rules, previewAuthor) != true }
+            val keep: (Any?) -> Boolean = { item ->
+                FilterEntityReader.work(item)?.matches(rules, previewAuthor, anchor.isSearchResults) != true
+            }
             val data = ArrayList(oldData.filter(keep))
             val inserted = ArrayList(oldInserted.filter(keep))
             if (data.size != oldData.size || inserted.size != oldInserted.size) {

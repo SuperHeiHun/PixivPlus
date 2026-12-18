@@ -16,7 +16,7 @@ internal data class FilterWork(
     val totalViews: Long? = null,
     val totalBookmarks: Long? = null
 ) {
-    fun matches(rules: FilterRules, previewAuthor: Long? = null): Boolean = rules.matches(JSONObject().apply {
+    fun matches(rules: FilterRules, previewAuthor: Long? = null, isSearchResponse: Boolean = false): Boolean = rules.matches(JSONObject().apply {
         put("title", title.orEmpty())
         put("caption", caption.orEmpty())
         put("description", description.orEmpty())
@@ -32,7 +32,7 @@ internal data class FilterWork(
                 put("name", name); put("translated_name", translated.orEmpty())
             }) }
         })
-    }, previewAuthor)
+    }, previewAuthor, isSearchResponse)
 }
 
 internal object DetailFilterPolicy {

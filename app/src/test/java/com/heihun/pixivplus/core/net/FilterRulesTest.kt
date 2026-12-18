@@ -78,4 +78,16 @@ class FilterRulesTest {
         assertTrue(rules.matches(JSONObject().put("app_model", item().put("total_bookmarks", 4))))
         assertFalse(rules.matches(JSONObject().put("app_model", item().put("total_bookmarks", 5))))
     }
+
+    @Test fun `search only mode scopes metric rules but not text rules`() {
+        val metricsOnly = FilterRules(emptyList(), emptyList(), emptyList(), false,
+            minimumViews = 100, metricsSearchOnly = true)
+        val lowViews = item().put("total_view", 20)
+        assertFalse(metricsOnly.matches(lowViews))
+        assertTrue(metricsOnly.matches(lowViews, isSearchResponse = true))
+
+        val combined = FilterRules(listOf("hidden"), emptyList(), emptyList(), false,
+            minimumViews = 100, metricsSearchOnly = true)
+        assertTrue(combined.matches(item(title = "hidden").put("total_view", 200)))
+    }
 }

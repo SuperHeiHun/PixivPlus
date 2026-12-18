@@ -23,6 +23,9 @@ object PayloadProcessor {
     var premiumEnabled: Boolean = false
 
     @Volatile
+    var searchAutoPagingEnabled: Boolean = false
+
+    @Volatile
     var captionFixEnabled: Boolean = false
 
     @Volatile
@@ -86,7 +89,7 @@ object PayloadProcessor {
 
     fun workIndexSize(): Int = workIndex.size
 
-    fun process(text: String, previewAuthorId: Long? = null): String? {
+    fun process(text: String, previewAuthorId: Long? = null, isSearchResponse: Boolean = false): String? {
         if (text.isEmpty()) return null
         val needFilter = rules.hasRules && (
             text.contains("\"$LIST_KEY_ILLUSTS\"") ||
@@ -121,7 +124,7 @@ object PayloadProcessor {
             var changed = false
             collectBlockedAuthors(root)
             if (needFilter) {
-                changed = filterTree(root, previewAuthorId) || changed
+                changed = filterTree(root, previewAuthorId, isSearchResponse) || changed
             }
             if (needIndex) {
                 indexWorks(root)
@@ -188,7 +191,7 @@ object PayloadProcessor {
         return if (trimmed.startsWith("[")) JSONArray(text) else JSONObject(text)
     }
 
-    private fun filterTree(node: Any, previewAuthorId: Long?): Boolean {
+    private fun filterTree(node: Any, previewAuthorId: Long?, isSearchResponse: Boolean): Boolean {
         var changed = false
         when (node) {
             is JSONObject -> {
@@ -197,16 +200,16 @@ object PayloadProcessor {
                     val key = keys.next()
                     val value = node.opt(key)
                     if (value is JSONArray && isListKey(key)) {
-                        changed = filterArray(value, previewAuthorId) || changed
+                        changed = filterArray(value, previewAuthorId, isSearchResponse) || changed
                     } else if (value != null) {
-                        changed = filterTree(value, previewAuthorId) || changed
+                        changed = filterTree(value, previewAuthorId, isSearchResponse) || changed
                     }
                 }
             }
             is JSONArray -> {
                 for (index in 0 until node.length()) {
                     val value = node.opt(index)
-                    if (value != null) changed = filterTree(value, previewAuthorId) || changed
+                    if (value != null) changed = filterTree(value, previewAuthorId, isSearchResponse) || changed
                 }
             }
         }
@@ -217,12 +220,12 @@ object PayloadProcessor {
         return key == LIST_KEY_ILLUSTS || key == LIST_KEY_NOVELS || key == LIST_KEY_CONTENTS
     }
 
-    private fun filterArray(array: JSONArray, previewAuthorId: Long?): Boolean {
+    private fun filterArray(array: JSONArray, previewAuthorId: Long?, isSearchResponse: Boolean): Boolean {
         var changed = false
         var index = array.length() - 1
         while (index >= 0) {
             val item = array.opt(index)
-            if (item is JSONObject && matchesItem(item, previewAuthorId)) {
+            if (item is JSONObject && matchesItem(item, previewAuthorId, isSearchResponse)) {
                 array.remove(index)
                 changed = true
                 filteredCount.incrementAndGet()
@@ -235,9 +238,9 @@ object PayloadProcessor {
         return changed
     }
 
-    private fun matchesItem(item: JSONObject, previewAuthorId: Long?): Boolean {
-        if (item.has("thumbnails")) return rules.matchesContent(item, previewAuthorId)
-        return rules.matches(item, previewAuthorId)
+    private fun matchesItem(item: JSONObject, previewAuthorId: Long?, isSearchResponse: Boolean): Boolean {
+        if (item.has("thumbnails")) return rules.matchesContent(item, previewAuthorId, isSearchResponse)
+        return rules.matches(item, previewAuthorId, isSearchResponse)
     }
 
     /** 只提取被屏蔽作者的资料，不把被过滤作品完整索引到历史缓存。 */

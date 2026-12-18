@@ -150,6 +150,16 @@ object ConfigKeys {
 
     val FILTER_MIN_BOOKMARKS = ConfigKey("filter_min_bookmarks", "0", FilterThreshold::normalize, FilterThreshold::normalize)
 
+    val FILTER_METRICS_SEARCH_ONLY = ConfigKey("filter_metrics_search_only", false, { it.toString() }, { it.toBoolean() })
+
+    val FILTER_SEARCH_AUTO_PAGING = ConfigKey("filter_search_auto_paging", false, { it.toString() }, { it.toBoolean() })
+
+    val FILTER_SEARCH_RATE_VALUE = ConfigKey("filter_search_rate_value", "1", { it }, { it })
+
+    val FILTER_SEARCH_RATE_UNIT = ConfigKey("filter_search_rate_unit", "seconds",
+        com.heihun.pixivplus.core.net.SearchSupplementRate::normalizeUnit,
+        com.heihun.pixivplus.core.net.SearchSupplementRate::normalizeUnit)
+
     val HISTORY_RETENTION_DAYS = ConfigKey("history_retention_days", "30", { it }, { it })
 
     val HISTORY_PAUSED = ConfigKey("history_paused", false, { it.toString() }, { it.toBoolean() })

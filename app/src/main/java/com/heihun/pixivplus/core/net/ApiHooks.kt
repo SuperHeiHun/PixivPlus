@@ -8,6 +8,7 @@ import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import java.io.Reader
 import java.io.StringReader
+import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 object ApiHooks {
@@ -16,12 +17,19 @@ object ApiHooks {
     private const val SERVER_INTERCEPTOR_CLASS = "okhttp3.internal.http.CallServerInterceptor"
     private const val SEARCH_PATH = "/v1/search"
     private const val TRACE_LIMIT = 40
+    private const val SEARCH_CONTEXT_EXTRA = "pixivplus_search_context"
 
     private val installed = AtomicBoolean(false)
     private val charStreamCalls = java.util.concurrent.atomic.AtomicInteger(0)
     private val stringCalls = java.util.concurrent.atomic.AtomicInteger(0)
     private val authHeader = java.util.concurrent.atomic.AtomicReference<String?>(null)
     private val hostClientRef = java.util.concurrent.atomic.AtomicReference<Any?>(null)
+    private val searchCalls = WeakHashMap<Any, SearchCallContext>()
+    private val searchBodies = WeakHashMap<Any, SearchCallContext>()
+    private val supplementalBodyRead = ThreadLocal<Boolean>()
+    private val searchContextInstalled = AtomicBoolean(false)
+
+    private data class SearchCallContext(val client: Any, val request: Any, val url: String)
 
     /** 最近一次 API 请求的 Authorization 头（App 登录态），供简介兜底的 app-api 重取使用。 */
     fun authorizationToken(): String? = authHeader.get()
@@ -55,9 +63,59 @@ object ApiHooks {
         hookString(clazz)
         hookBytes(clazz)
         hookSearchTrace(host)
+        hookSearchResponseContext(host)
         hookClientCapture(host)
         PopularSearchRewrite.install(host)
         ModuleLog.i("ApiHooks", "response body hooks installed")
+    }
+
+    /** Associates a final response body with its originating search request, including cache responses. */
+    private fun hookSearchResponseContext(host: Host) {
+        if (!searchContextInstalled.compareAndSet(false, true)) return
+        val clientClass = ReflectUtil.loadClass(host.classLoader, "okhttp3.OkHttpClient")
+        val realCallClass = ReflectUtil.loadClass(host.classLoader, "okhttp3.internal.connection.RealCall")
+        val newCall = clientClass?.let { ReflectUtil.findMethods(it, "newCall").firstOrNull { method -> method.parameterCount == 1 } }
+        val response = realCallClass?.let {
+            ReflectUtil.findMethods(it, "getResponseWithInterceptorChain\$okhttp").firstOrNull { method -> method.parameterCount == 0 }
+        }
+        if (newCall == null || response == null) {
+            searchContextInstalled.set(false)
+            ModuleLog.w("ApiHooks", "search response context hooks unavailable")
+            return
+        }
+        try {
+            XposedBridge.hookMethod(newCall, object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    val request = param.args.firstOrNull() ?: return
+                    val url = ReflectUtil.invoke(request, ReflectUtil.findMethod(request.javaClass, "url"))?.toString() ?: return
+                    if (SearchRequestPolicy.isSearchUrl(url))
+                        param.setObjectExtra(SEARCH_CONTEXT_EXTRA, SearchCallContext(param.thisObject, request, url))
+                }
+
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val context = param.getObjectExtra(SEARCH_CONTEXT_EXTRA) as? SearchCallContext ?: return
+                    val call = param.result ?: return
+                    synchronized(searchCalls) { searchCalls[call] = context }
+                }
+            })
+            XposedBridge.hookMethod(response, object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    val context = synchronized(searchCalls) { searchCalls[param.thisObject] } ?: return
+                    param.setObjectExtra(SEARCH_CONTEXT_EXTRA, context)
+                }
+
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val context = param.getObjectExtra(SEARCH_CONTEXT_EXTRA) as? SearchCallContext ?: return
+                    val result = param.result ?: return
+                    val body = ReflectUtil.invoke(result, ReflectUtil.findMethod(result.javaClass, "body")) ?: return
+                    synchronized(searchBodies) { searchBodies[body] = context }
+                }
+            })
+            ModuleLog.i("ApiHooks", "search response context hooks installed")
+        } catch (t: Throwable) {
+            searchContextInstalled.set(false)
+            ModuleLog.w("ApiHooks", "search response context hook failed", t)
+        }
     }
 
     private fun hookSearchTrace(host: Host) {
@@ -143,11 +201,11 @@ object ApiHooks {
         try {
             XposedHelpers.findAndHookMethod(clazz, "charStream", object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
+                    if (supplementalBodyRead.get() == true) return
                     val reader = param.result as? Reader ?: return
                     val text = readAll(reader) ?: return
                     trace(charStreamCalls, "charStream", text)
-                    val output = PayloadProcessor.process(text,
-                        com.heihun.pixivplus.feature.filter.AuthorPreview.responseAuthor(param.thisObject)) ?: text
+                    val output = processBody(text, param.thisObject) ?: text
                     param.result = StringReader(output)
                 }
             })
@@ -160,10 +218,10 @@ object ApiHooks {
         try {
             XposedHelpers.findAndHookMethod(clazz, "string", object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
+                    if (supplementalBodyRead.get() == true) return
                     val original = param.result as? String ?: return
                     trace(stringCalls, "string", original)
-                    val output = PayloadProcessor.process(original,
-                        com.heihun.pixivplus.feature.filter.AuthorPreview.responseAuthor(param.thisObject)) ?: return
+                    val output = processBody(original, param.thisObject) ?: return
                     param.result = output
                 }
             })
@@ -176,6 +234,7 @@ object ApiHooks {
         try {
             XposedHelpers.findAndHookMethod(clazz, "bytes", object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
+                    if (supplementalBodyRead.get() == true) return
                     val bytes = param.result as? ByteArray ?: return
                     val body = param.thisObject
                     val charset = readCharset(body)
@@ -185,13 +244,68 @@ object ApiHooks {
                         return
                     }
                     if (!text.trimStart().startsWith("{") && !text.trimStart().startsWith("[")) return
-                    val output = PayloadProcessor.process(text,
-                        com.heihun.pixivplus.feature.filter.AuthorPreview.responseAuthor(param.thisObject)) ?: return
+                    val output = processBody(text, param.thisObject) ?: return
                     param.result = output.toByteArray(charset)
                 }
             })
         } catch (t: Throwable) {
             ModuleLog.w("ApiHooks", "hook bytes failed", t)
+        }
+    }
+
+    private fun processBody(text: String, body: Any): String? {
+        val context = searchContext(body)
+        val previewAuthor = com.heihun.pixivplus.feature.filter.AuthorPreview.responseAuthor(body)
+        val prepared = if (context != null && PayloadProcessor.searchAutoPagingEnabled && PayloadProcessor.rules.hasMetricThresholds) {
+            SearchPageExpander.expand(text, context.url, PayloadProcessor.rules, previewAuthor) { nextUrl ->
+                fetchSearchPage(context, nextUrl)
+            }
+        } else text
+        return PayloadProcessor.process(prepared, previewAuthor, isSearchResponse = context != null)
+    }
+
+    private fun searchContext(body: Any, depth: Int = 0, seen: MutableSet<Any> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())): SearchCallContext? {
+        if (!seen.add(body) || depth > 3) return null
+        synchronized(searchBodies) { searchBodies[body] }?.let { return it }
+        var type: Class<*>? = body.javaClass
+        while (type != null && type != Any::class.java) {
+            for (field in type.declaredFields) {
+                if (java.lang.reflect.Modifier.isStatic(field.modifiers) || field.type.name != RESPONSE_BODY_CLASS) continue
+                val child = try { field.isAccessible = true; field.get(body) } catch (_: Throwable) { null } ?: continue
+                searchContext(child, depth + 1, seen)?.let { return it }
+            }
+            type = type.superclass
+        }
+        return null
+    }
+
+    private fun fetchSearchPage(context: SearchCallContext, url: String): String? {
+        if (!SearchRequestPolicy.isSafeContinuation(context.url, url)) return null
+        return try {
+            val builder = ReflectUtil.invoke(context.request, ReflectUtil.findMethod(context.request.javaClass, "newBuilder")) ?: return null
+            val setUrl = ReflectUtil.findMethod(builder.javaClass, "url", String::class.java) ?: return null
+            if (ReflectUtil.invoke(builder, setUrl, url) == null) return null
+            val request = ReflectUtil.invoke(builder, ReflectUtil.findMethod(builder.javaClass, "build")) ?: return null
+            val newCall = ReflectUtil.findMethods(context.client.javaClass, "newCall").firstOrNull { it.parameterCount == 1 } ?: return null
+            val call = ReflectUtil.invoke(context.client, newCall, request) ?: return null
+            if (!SearchSupplementRateLimiter.acquirePermit()) return null
+            val response = ReflectUtil.invoke(call, ReflectUtil.findMethod(call.javaClass, "execute")) ?: return null
+            try {
+                val code = ReflectUtil.invoke(response, ReflectUtil.findMethod(response.javaClass, "code")) as? Int
+                if (code != 200) return null
+                val body = ReflectUtil.invoke(response, ReflectUtil.findMethod(response.javaClass, "body")) ?: return null
+                supplementalBodyRead.set(true)
+                try {
+                    ReflectUtil.invoke(body, ReflectUtil.findMethod(body.javaClass, "string")) as? String
+                } finally {
+                    supplementalBodyRead.remove()
+                }
+            } finally {
+                ReflectUtil.invoke(response, ReflectUtil.findMethod(response.javaClass, "close"))
+            }
+        } catch (t: Throwable) {
+            ModuleLog.w("ApiHooks", "supplemental search page failed (${t.javaClass.simpleName})")
+            null
         }
     }
 

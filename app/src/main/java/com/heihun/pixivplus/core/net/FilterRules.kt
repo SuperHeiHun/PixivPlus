@@ -8,16 +8,18 @@ class FilterRules(
     val authors: List<String>,
     val caseSensitive: Boolean,
     val minimumViews: Long = 0L,
-    val minimumBookmarks: Long = 0L
+    val minimumBookmarks: Long = 0L,
+    val metricsSearchOnly: Boolean = false
 ) {
 
     val hasRules: Boolean = keywords.isNotEmpty() || tags.isNotEmpty() || authors.isNotEmpty() ||
         minimumViews > 0L || minimumBookmarks > 0L
+    val hasMetricThresholds: Boolean = minimumViews > 0L || minimumBookmarks > 0L
 
-    fun matches(item: JSONObject, previewAuthorId: Long? = null): Boolean {
+    fun matches(item: JSONObject, previewAuthorId: Long? = null, isSearchResponse: Boolean = false): Boolean {
         if (!hasRules) return false
         val model = item.optJSONObject("app_model")
-        if (model != null && matches(model, previewAuthorId)) return true
+        if (model != null && matches(model, previewAuthorId, isSearchResponse)) return true
         try {
             if (keywords.isNotEmpty()) {
                 val title = item.optString("title")
@@ -27,8 +29,8 @@ class FilterRules(
                     return true
                 }
             }
-            if (matchesMinimum(item, "total_view", minimumViews) ||
-                matchesMinimum(item, "total_bookmarks", minimumBookmarks)) return true
+            if (matchesMinimum(item, "total_view", minimumViews, isSearchResponse) ||
+                matchesMinimum(item, "total_bookmarks", minimumBookmarks, isSearchResponse)) return true
             if (tags.isNotEmpty()) {
                 val array = item.optJSONArray("tags")
                 if (array != null) {
@@ -46,8 +48,8 @@ class FilterRules(
         return false
     }
 
-    private fun matchesMinimum(item: JSONObject, key: String, minimum: Long): Boolean {
-        if (minimum <= 0L) return false
+    private fun matchesMinimum(item: JSONObject, key: String, minimum: Long, isSearchResponse: Boolean): Boolean {
+        if (minimum <= 0L || (metricsSearchOnly && !isSearchResponse)) return false
         val model = item.optJSONObject("app_model")
         for (source in listOfNotNull(model, item)) {
             if (!source.has(key) || source.isNull(key)) continue
@@ -88,19 +90,19 @@ class FilterRules(
         return false
     }
 
-    fun matchesContent(content: JSONObject, previewAuthorId: Long? = null): Boolean {
+    fun matchesContent(content: JSONObject, previewAuthorId: Long? = null, isSearchResponse: Boolean = false): Boolean {
         if (!hasRules) return false
         val thumbnails = content.optJSONArray("thumbnails")
-        if (thumbnails == null) return matches(content, previewAuthorId)
+        if (thumbnails == null) return matches(content, previewAuthorId, isSearchResponse)
         for (index in 0 until thumbnails.length()) {
             val thumbnail = thumbnails.optJSONObject(index) ?: continue
-            if (matches(thumbnail, previewAuthorId)) return true
+            if (matches(thumbnail, previewAuthorId, isSearchResponse)) return true
         }
         return false
     }
 
     fun describe(): String {
-        return "keyword=${keywords.size}, tag=${tags.size}, author=${authors.size}, minViews=$minimumViews, minBookmarks=$minimumBookmarks, caseSensitive=$caseSensitive"
+        return "keyword=${keywords.size}, tag=${tags.size}, author=${authors.size}, minViews=$minimumViews, minBookmarks=$minimumBookmarks, metricsSearchOnly=$metricsSearchOnly, caseSensitive=$caseSensitive"
     }
 
     private fun contains(haystack: String, needle: String): Boolean {
