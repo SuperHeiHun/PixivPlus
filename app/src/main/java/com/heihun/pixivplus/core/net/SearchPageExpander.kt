@@ -3,9 +3,9 @@ package com.heihun.pixivplus.core.net
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Bounded, serial continuation fetches for search pages thinned by local rules. */
+/** Serial continuation fetches until the response target is met or the server has no next page. */
 internal object SearchPageExpander {
-    const val MAX_ADDITIONAL_PAGES = 2
+    const val TARGET_WORKS_PER_RESPONSE = 30
 
     fun expand(
         initialJson: String,
@@ -14,29 +14,30 @@ internal object SearchPageExpander {
         previewAuthorId: Long?,
         fetchPage: (String) -> String?
     ): String {
-        if (!SearchRequestPolicy.isSearchUrl(initialUrl) || !rules.hasMetricThresholds) return initialJson
+        if (!SearchRequestPolicy.isSearchUrl(initialUrl) || !rules.hasRules) return initialJson
         return runCatching {
             val root = JSONObject(initialJson)
             val listKey = listKey(root) ?: return initialJson
             val items = root.optJSONArray(listKey) ?: return initialJson
-            val targetCount = items.length()
-            if (targetCount == 0 || countVisible(items, listKey, rules, previewAuthorId) >= targetCount) return initialJson
+            if (countVisible(items, listKey, rules, previewAuthorId) >= TARGET_WORKS_PER_RESPONSE) return initialJson
 
             var nextUrl = root.optString("next_url").takeUnless { it.isBlank() || it == "null" }
                 ?: return initialJson
-            var pages = 0
-            while (pages < MAX_ADDITIONAL_PAGES && countVisible(items, listKey, rules, previewAuthorId) < targetCount) {
+            val visited = HashSet<String>().apply { add(initialUrl) }
+            var fetchedPage = false
+            while (countVisible(items, listKey, rules, previewAuthorId) < TARGET_WORKS_PER_RESPONSE) {
                 if (!SearchRequestPolicy.isSafeContinuation(initialUrl, nextUrl)) break
+                if (!visited.add(nextUrl)) break
                 val pageText = fetchPage(nextUrl) ?: break
                 val page = runCatching { JSONObject(pageText) }.getOrNull() ?: break
                 val pageItems = page.optJSONArray(listKey) ?: break
                 appendUnique(items, pageItems, listKey)
-                pages++
+                fetchedPage = true
                 nextUrl = page.optString("next_url").takeUnless { it.isBlank() || it == "null" }.orEmpty()
                 root.put("next_url", nextUrl.ifEmpty { JSONObject.NULL })
                 if (nextUrl.isEmpty()) break
             }
-            if (pages == 0) initialJson else root.toString()
+            if (!fetchedPage) initialJson else root.toString()
         }.getOrDefault(initialJson)
     }
 

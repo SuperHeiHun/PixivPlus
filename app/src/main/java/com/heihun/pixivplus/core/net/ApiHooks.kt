@@ -256,7 +256,7 @@ object ApiHooks {
     private fun processBody(text: String, body: Any): String? {
         val context = searchContext(body)
         val previewAuthor = com.heihun.pixivplus.feature.filter.AuthorPreview.responseAuthor(body)
-        val prepared = if (context != null && PayloadProcessor.searchAutoPagingEnabled && PayloadProcessor.rules.hasMetricThresholds) {
+        val prepared = if (context != null && PayloadProcessor.searchAutoPagingEnabled && PayloadProcessor.rules.hasRules) {
             SearchPageExpander.expand(text, context.url, PayloadProcessor.rules, previewAuthor) { nextUrl ->
                 fetchSearchPage(context, nextUrl)
             }

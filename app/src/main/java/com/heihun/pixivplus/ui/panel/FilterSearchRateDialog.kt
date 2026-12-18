@@ -21,34 +21,25 @@ internal object FilterSearchRateDialog {
         })
         root.addView(UiKit.divider(activity))
 
-        var selectedUnit = SearchSupplementRate.normalizeUnit(initialUnit)
+        var selectedUnit = SearchSupplementRate.editorUnit(initialUnit)
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(UiKit.dp(activity, 20), UiKit.dp(activity, 16),
                 UiKit.dp(activity, 20), UiKit.dp(activity, 12))
         }
-        val field = UiKit.inputField(activity, SearchSupplementRate.normalizeAmount(initialValue, selectedUnit),
+        val field = UiKit.inputField(activity, SearchSupplementRate.editorAmount(initialValue, initialUnit),
             "1", numeric = true, singleLine = true) { }
         content.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT))
 
         var unitRow: View? = null
-        fun unitLabel(unit: String) = if (unit == SearchSupplementRate.MINUTES)
-            S.FILTER_SEARCH_RATE_MINUTES() else if (unit == SearchSupplementRate.PER_SECOND)
+        fun unitLabel(unit: String) = if (unit == SearchSupplementRate.PER_SECOND)
             S.FILTER_SEARCH_RATE_PER_SECOND() else S.FILTER_SEARCH_RATE_SECONDS()
         val row = UiKit.selectRow(activity, S.FILTER_SEARCH_RATE_UNIT(), unitLabel(selectedUnit)) {
             ChoiceDialog.show(activity, S.FILTER_SEARCH_RATE_UNIT(),
-                listOf(S.FILTER_SEARCH_RATE_SECONDS(), S.FILTER_SEARCH_RATE_MINUTES(), S.FILTER_SEARCH_RATE_PER_SECOND()),
-                when (selectedUnit) {
-                    SearchSupplementRate.MINUTES -> 1
-                    SearchSupplementRate.PER_SECOND -> 2
-                    else -> 0
-                }) { index ->
-                selectedUnit = when (index) {
-                    1 -> SearchSupplementRate.MINUTES
-                    2 -> SearchSupplementRate.PER_SECOND
-                    else -> SearchSupplementRate.SECONDS
-                }
+                listOf(S.FILTER_SEARCH_RATE_SECONDS(), S.FILTER_SEARCH_RATE_PER_SECOND()),
+                if (selectedUnit == SearchSupplementRate.PER_SECOND) 1 else 0) { index ->
+                selectedUnit = if (index == 1) SearchSupplementRate.PER_SECOND else SearchSupplementRate.SECONDS
                 field.setText(SearchSupplementRate.normalizeAmount(field.text.toString(), selectedUnit))
                 val texts = (unitRow as? ViewGroup)?.getChildAt(0) as? ViewGroup
                 (texts?.getChildAt(1) as? TextView)?.text = unitLabel(selectedUnit)

@@ -16,7 +16,7 @@ class SearchPageExpanderTest {
         .put("next_url", next ?: JSONObject.NULL)
         .toString()
 
-    @Test fun `fills a thinned chronological page from the server continuation`() {
+    @Test fun `fills each response to thirty eligible works across multiple pages`() {
         val continuation = "$initialUrl&cursor=2"
         val afterFetch = "$initialUrl&cursor=3"
         val initial = page(work(1, 1), next = continuation)
@@ -24,40 +24,86 @@ class SearchPageExpanderTest {
         val rules = FilterRules(emptyList(), emptyList(), emptyList(), false, minimumViews = 100)
         val expanded = SearchPageExpander.expand(initial, initialUrl, rules, null) {
             requested = it
-            page(work(2, 500), next = afterFetch)
+            page(*Array(30) { index -> work(index + 2L, 500) }, next = afterFetch)
         }
         val root = JSONObject(expanded)
         assertEquals(continuation, requested)
-        assertEquals(2, root.getJSONArray("illusts").length())
+        assertEquals(31, root.getJSONArray("illusts").length())
         assertEquals(afterFetch, root.getString("next_url"))
         val works = root.getJSONArray("illusts")
         assertTrue(rules.matches(works.getJSONObject(0), isSearchResponse = true))
         assertFalse(rules.matches(works.getJSONObject(1), isSearchResponse = true))
+        assertEquals(30, (0 until works.length()).count {
+            !rules.matches(works.getJSONObject(it), isSearchResponse = true)
+        })
     }
 
-    @Test fun `supplement page requests have a strict cap`() {
+    @Test fun `continues beyond two pages until thirty qualifying works are gathered`() {
         var calls = 0
         val initial = page(work(1, 1), next = "$initialUrl&cursor=2")
         val expanded = SearchPageExpander.expand(initial, initialUrl,
             FilterRules(emptyList(), emptyList(), emptyList(), false, minimumViews = 100), null) { url ->
             calls++
             val cursor = url.substringAfter("cursor=").toInt()
-            page(work(cursor.toLong(), 1), next = "$initialUrl&cursor=${cursor + 1}")
+            val pageWorks = Array(10) { index -> work((cursor - 1L) * 10L + index, 100) }
+            page(*pageWorks, next = if (cursor == 4) null else "$initialUrl&cursor=${cursor + 1}")
         }
-        assertEquals(SearchPageExpander.MAX_ADDITIONAL_PAGES, calls)
-        assertEquals(3, JSONObject(expanded).getJSONArray("illusts").length())
+        val root = JSONObject(expanded)
+        assertEquals(3, calls)
+        assertEquals(31, root.getJSONArray("illusts").length())
+        assertTrue(root.isNull("next_url"))
     }
 
-    @Test fun `unsafe continuation and missing metrics fail open without a request`() {
+    @Test fun `returns available results when the server has no further page`() {
+        val exhausted = page(work(1, 1), next = "$initialUrl&cursor=2")
+        val rules = FilterRules(emptyList(), emptyList(), emptyList(), false, minimumViews = 100)
+        val expanded = SearchPageExpander.expand(exhausted, initialUrl, rules, null) {
+            page(work(2, 2), next = null)
+        }
+        val root = JSONObject(expanded)
+        assertEquals(2, root.getJSONArray("illusts").length())
+        assertTrue(root.isNull("next_url"))
+    }
+
+    @Test fun `fills to thirty for keyword filters without metric thresholds`() {
+        val rules = FilterRules(listOf("keep"), emptyList(), emptyList(), false)
+        val initial = JSONObject()
+            .put("illusts", JSONArray().put(JSONObject().put("id", 1).put("title", "discard")))
+            .put("next_url", "$initialUrl&cursor=2")
+            .toString()
+        var calls = 0
+        val expanded = SearchPageExpander.expand(initial, initialUrl, rules, null) {
+            calls++
+            page(*Array(30) { index -> JSONObject().put("id", index + 2).put("title", "keep this") }, next = null)
+        }
+        assertEquals(1, calls)
+        assertEquals(31, JSONObject(expanded).getJSONArray("illusts").length())
+    }
+
+    @Test fun `unsafe continuation and no thresholds do not make requests`() {
         val unsafe = page(work(1, 1), next = "https://example.com/v1/search/illust?cursor=2")
         var calls = 0
         val rules = FilterRules(emptyList(), emptyList(), emptyList(), false, minimumViews = 100)
         assertEquals(unsafe, SearchPageExpander.expand(unsafe, initialUrl, rules, null) { calls++; null })
         assertEquals(0, calls)
 
-        val missing = page(JSONObject().put("id", 2), next = "$initialUrl&cursor=2")
-        assertEquals(missing, SearchPageExpander.expand(missing, initialUrl, rules, null) { calls++; null })
+        val noRules = FilterRules(emptyList(), emptyList(), emptyList(), false)
+        val normal = page(work(1, 1), next = "$initialUrl&cursor=2")
+        assertEquals(normal, SearchPageExpander.expand(normal, initialUrl, noRules, null) { calls++; null })
         assertEquals(0, calls)
+    }
+
+    @Test fun `repeated continuation URL stops instead of looping`() {
+        val repeated = "$initialUrl&cursor=2"
+        val initial = page(work(1, 1), next = repeated)
+        var calls = 0
+        val expanded = SearchPageExpander.expand(initial, initialUrl,
+            FilterRules(emptyList(), emptyList(), emptyList(), false, minimumViews = 100), null) {
+            calls++
+            page(work(2, 100), next = repeated)
+        }
+        assertEquals(1, calls)
+        assertEquals(2, JSONObject(expanded).getJSONArray("illusts").length())
     }
 
     @Test fun `pagination is restricted to same HTTPS search path`() {

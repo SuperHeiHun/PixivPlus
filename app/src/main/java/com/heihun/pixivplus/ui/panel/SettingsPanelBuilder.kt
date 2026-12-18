@@ -633,13 +633,13 @@ object SettingsPanelBuilder {
                 putConfig(ConfigKeys.FILTER_SEARCH_AUTO_PAGING, checked)
             })
         val searchRateUnit = configText(ConfigKeys.FILTER_SEARCH_RATE_UNIT)
-        val searchRateLabel = when (searchRateUnit) {
-            com.heihun.pixivplus.core.net.SearchSupplementRate.MINUTES -> S.FILTER_SEARCH_RATE_MINUTES()
+        val searchRateLabel = when (com.heihun.pixivplus.core.net.SearchSupplementRate.editorUnit(searchRateUnit)) {
             com.heihun.pixivplus.core.net.SearchSupplementRate.PER_SECOND -> S.FILTER_SEARCH_RATE_PER_SECOND()
             else -> S.FILTER_SEARCH_RATE_SECONDS()
         }
         addRow(card, UiKit.selectRow(activity, S.FILTER_SEARCH_RATE(),
-            "${configText(ConfigKeys.FILTER_SEARCH_RATE_VALUE)} $searchRateLabel") {
+            "${com.heihun.pixivplus.core.net.SearchSupplementRate.editorAmount(
+                configText(ConfigKeys.FILTER_SEARCH_RATE_VALUE), searchRateUnit)} $searchRateLabel") {
             FilterSearchRateDialog.show(activity, configText(ConfigKeys.FILTER_SEARCH_RATE_VALUE), searchRateUnit) { value, unit ->
                 putConfig(ConfigKeys.FILTER_SEARCH_RATE_VALUE, value)
                 putConfig(ConfigKeys.FILTER_SEARCH_RATE_UNIT, unit)

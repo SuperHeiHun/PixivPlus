@@ -161,7 +161,6 @@ internal object SettingsText {
     val FILTER_SEARCH_RATE = Text("settings.filter_search_rate")
     val FILTER_SEARCH_RATE_UNIT = Text("settings.filter_search_rate_unit")
     val FILTER_SEARCH_RATE_SECONDS = Text("settings.filter_search_rate_seconds")
-    val FILTER_SEARCH_RATE_MINUTES = Text("settings.filter_search_rate_minutes")
     val FILTER_SEARCH_RATE_PER_SECOND = Text("settings.filter_search_rate_per_second")
     val FILTER_SEARCH_RATE_HINT = Text("settings.filter_search_rate_hint")
     val FILTER_SEARCH_RATE_INVALID = Text("settings.filter_search_rate_invalid")
