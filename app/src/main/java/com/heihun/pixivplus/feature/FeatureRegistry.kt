@@ -63,6 +63,8 @@ object FeatureRegistry {
         watchedKeys.add(ConfigKeys.FILTER_TAGS)
         watchedKeys.add(ConfigKeys.FILTER_AUTHORS)
         watchedKeys.add(ConfigKeys.FILTER_CASE_SENSITIVE)
+        watchedKeys.add(ConfigKeys.FILTER_MIN_VIEWS)
+        watchedKeys.add(ConfigKeys.FILTER_MIN_BOOKMARKS)
         watchedKeys.add(ConfigKeys.PROXY_MODE)
         watchedKeys.add(ConfigKeys.PROXY_HOST)
         watchedKeys.add(ConfigKeys.PROXY_PORT)

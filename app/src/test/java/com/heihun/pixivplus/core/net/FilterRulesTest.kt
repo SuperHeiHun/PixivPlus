@@ -57,4 +57,25 @@ class FilterRulesTest {
         val sensitive = FilterRules(emptyList(), emptyList(), listOf("ARTIST_ACC"), true)
         assertFalse(sensitive.matches(item()))
     }
+
+    @Test fun `minimum view and bookmark rules hide below threshold only`() {
+        val rules = FilterRules(emptyList(), emptyList(), emptyList(), false, minimumViews = 100, minimumBookmarks = 20)
+        assertTrue(rules.hasRules)
+        assertTrue(rules.matches(item().put("total_view", 99).put("total_bookmarks", 20)))
+        assertTrue(rules.matches(item().put("total_view", 100).put("total_bookmarks", 19)))
+        assertFalse(rules.matches(item().put("total_view", 100).put("total_bookmarks", 20)))
+    }
+
+    @Test fun `missing or malformed statistics do not hide a work`() {
+        val rules = FilterRules(emptyList(), emptyList(), emptyList(), false, minimumViews = 100)
+        assertFalse(rules.matches(item()))
+        assertFalse(rules.matches(item().put("total_view", "unknown")))
+        assertTrue(rules.matches(item().put("total_view", 0)))
+    }
+
+    @Test fun `statistics support nested app model payloads`() {
+        val rules = FilterRules(emptyList(), emptyList(), emptyList(), false, minimumBookmarks = 5)
+        assertTrue(rules.matches(JSONObject().put("app_model", item().put("total_bookmarks", 4))))
+        assertFalse(rules.matches(JSONObject().put("app_model", item().put("total_bookmarks", 5))))
+    }
 }

@@ -7,6 +7,10 @@ class ConfigKey<T>(
     val decode: (String) -> T
 )
 
+internal object FilterThreshold {
+    fun normalize(value: String): String = value.trim().toLongOrNull()?.takeIf { it >= 0L }?.toString() ?: "0"
+}
+
 object ConfigKeys {
 
     /** 仅控制模块界面，不改变宿主配置或翻译目标语言。 */
@@ -141,6 +145,10 @@ object ConfigKeys {
     val FILTER_AUTHORS = ConfigKey("filter_authors", "", { it }, { it })
 
     val FILTER_CASE_SENSITIVE = ConfigKey("filter_case_sensitive", false, { it.toString() }, { it.toBoolean() })
+
+    val FILTER_MIN_VIEWS = ConfigKey("filter_min_views", "0", FilterThreshold::normalize, FilterThreshold::normalize)
+
+    val FILTER_MIN_BOOKMARKS = ConfigKey("filter_min_bookmarks", "0", FilterThreshold::normalize, FilterThreshold::normalize)
 
     val HISTORY_RETENTION_DAYS = ConfigKey("history_retention_days", "30", { it }, { it })
 

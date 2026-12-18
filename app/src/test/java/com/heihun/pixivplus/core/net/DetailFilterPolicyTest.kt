@@ -46,6 +46,13 @@ class DetailFilterPolicyTest {
         assertFalse(DetailFilterPolicy.containsIdentity(listOf(copy), original))
         assertFalse(DetailFilterPolicy.containsIdentity(emptyList<Any>(), original))
     }
+    @Test fun searchListCanResolveCopiedWorkByExactPixivId() {
+        val original = FilterWork(1, authorId = 123)
+        val copied = original.copy()
+        assertFalse(DetailFilterPolicy.containsIdentity(listOf(copied), original))
+        assertTrue(DetailFilterPolicy.containsWorkId(listOf(copied), original.id) { (it as? FilterWork)?.id })
+        assertFalse(DetailFilterPolicy.containsWorkId(listOf(copied), 2L) { (it as? FilterWork)?.id })
+    }
     @Test fun quickBlockRemovesAllWorksByAuthorAndRetainsOtherAuthors() {
         val items = listOf(FilterWork(1, authorId = 123), FilterWork(2, authorId = 456), FilterWork(3, authorId = 123))
         assertEquals(listOf(2L), items.filterNot { it.matches(rules(authors = listOf("123"))) }.map { it.id })
@@ -107,6 +114,12 @@ class DetailFilterPolicyTest {
             rules(keywords = listOf("blocked"), authors = listOf("123")), 123))
         assertTrue(FilterWork(1, authorId = 123, tags = listOf("blocked" to null)).matches(
             rules(tags = listOf("blocked"), authors = listOf("123")), 123))
+    }
+    @Test fun minimumMetricsShareTheSameMaskAndPageSkipRules() {
+        val threshold = FilterRules(emptyList(), emptyList(), emptyList(), false, minimumViews = 100)
+        assertTrue(FilterWork(1, totalViews = 99).matches(threshold))
+        assertFalse(FilterWork(2, totalViews = 100).matches(threshold))
+        assertFalse(FilterWork(3).matches(threshold))
     }
     @Test fun missingFieldsDoNotGuessIdentity() {
         assertFalse(FilterWork(1).matches(rules(authors = listOf("123"), tags = listOf("tag"), keywords = listOf("title"))))

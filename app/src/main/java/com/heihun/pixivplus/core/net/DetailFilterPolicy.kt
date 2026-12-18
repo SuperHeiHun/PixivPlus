@@ -12,12 +12,16 @@ internal data class FilterWork(
     val authorId: Long? = null,
     val authorName: String? = null,
     val authorAccount: String? = null,
-    val tags: List<Pair<String, String?>> = emptyList()
+    val tags: List<Pair<String, String?>> = emptyList(),
+    val totalViews: Long? = null,
+    val totalBookmarks: Long? = null
 ) {
     fun matches(rules: FilterRules, previewAuthor: Long? = null): Boolean = rules.matches(JSONObject().apply {
         put("title", title.orEmpty())
         put("caption", caption.orEmpty())
         put("description", description.orEmpty())
+        totalViews?.let { put("total_view", it) }
+        totalBookmarks?.let { put("total_bookmarks", it) }
         put("user", JSONObject().apply {
             put("id", authorId ?: 0L)
             put("name", authorName.orEmpty())
@@ -33,6 +37,9 @@ internal data class FilterWork(
 
 internal object DetailFilterPolicy {
     fun containsIdentity(items: List<*>, item: Any): Boolean = items.any { it === item }
+
+    fun containsWorkId(items: List<*>, workId: Long, idOf: (Any?) -> Long?): Boolean =
+        workId > 0L && items.any { idOf(it) == workId }
 
     /** 按切换方向查找，走到边界时退回反方向最近的可见项；不循环、不改分页数据。 */
     fun nextVisible(count: Int, selected: Int, direction: Int, blocked: (Int) -> Boolean): Int? {

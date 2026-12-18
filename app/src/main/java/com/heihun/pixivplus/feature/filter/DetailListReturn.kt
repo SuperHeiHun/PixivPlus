@@ -30,7 +30,10 @@ internal object DetailListReturn {
             val data = ReflectUtil.readField(adapter, "j") as? List<*> ?: return@visit
             // 不靠当前前台页、相似 UID 或列表内容猜来源。
             if (sourceEntity != null) {
-                if (!DetailFilterPolicy.containsIdentity(data, sourceEntity)) return@visit
+                val targetId = FilterEntityReader.work(sourceEntity)?.id ?: return@visit
+                // 搜索结果可能把实体复制/包装后再交给作品菜单；限定唯一可见列表并以 Pixiv ID 兜底关联。
+                if (!DetailFilterPolicy.containsIdentity(data, sourceEntity) &&
+                    !DetailFilterPolicy.containsWorkId(data, targetId) { FilterEntityReader.work(it)?.id }) return@visit
             } else if (launchList != null) {
                 if (data !== launchList) return@visit
             } else if (workId == null || data.none { FilterEntityReader.work(it)?.id == workId }) return@visit

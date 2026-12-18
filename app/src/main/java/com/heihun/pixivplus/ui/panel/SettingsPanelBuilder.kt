@@ -618,6 +618,14 @@ object SettingsPanelBuilder {
         )
         addRow(
             card,
+            metricThresholdRow(activity, card, S.FILTER_MIN_VIEWS(), ConfigKeys.FILTER_MIN_VIEWS)
+        )
+        addRow(
+            card,
+            metricThresholdRow(activity, card, S.FILTER_MIN_BOOKMARKS(), ConfigKeys.FILTER_MIN_BOOKMARKS)
+        )
+        addRow(
+            card,
             UiKit.switchRow(
                 activity,
                 S.CASE_SENSITIVE(),
@@ -625,6 +633,22 @@ object SettingsPanelBuilder {
                 configValue(ConfigKeys.FILTER_CASE_SENSITIVE)
             ) { checked -> putConfig(ConfigKeys.FILTER_CASE_SENSITIVE, checked) }
         )
+    }
+
+    private fun metricThresholdRow(
+        activity: Activity,
+        card: LinearLayout,
+        title: String,
+        key: com.heihun.pixivplus.core.config.ConfigKey<String>
+    ): View {
+        val value = configText(key).toLongOrNull()?.takeIf { it > 0L }
+            ?.toString() ?: S.FILTER_THRESHOLD_DISABLED()
+        return UiKit.selectRow(activity, title, value) {
+            FilterThresholdDialog.show(activity, title, configText(key)) { updated ->
+                putConfig(key, updated)
+                renderFilterCard(activity, card)
+            }
+        }
     }
 
     private fun filterRow(

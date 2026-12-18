@@ -44,7 +44,9 @@ class FilterFeature : ConfigurableFeature("filter", "本地过滤", ConfigKeys.F
             keywords = FilterRules.parse(store.get(ConfigKeys.FILTER_KEYWORDS)),
             tags = FilterRules.parse(store.get(ConfigKeys.FILTER_TAGS)),
             authors = FilterRules.parse(store.get(ConfigKeys.FILTER_AUTHORS)),
-            caseSensitive = store.get(ConfigKeys.FILTER_CASE_SENSITIVE)
+            caseSensitive = store.get(ConfigKeys.FILTER_CASE_SENSITIVE),
+            minimumViews = store.get(ConfigKeys.FILTER_MIN_VIEWS).toLongOrNull() ?: 0L,
+            minimumBookmarks = store.get(ConfigKeys.FILTER_MIN_BOOKMARKS).toLongOrNull() ?: 0L
         )
     }
 }

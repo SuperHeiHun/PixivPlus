@@ -37,8 +37,13 @@ internal object DetailFilterController {
     private val main = Handler(Looper.getMainLooper())
     private var installed = false
     private var lastSignature: Signature? = null
-    private data class Signature(val keywords: List<String>, val tags: List<String>, val authors: List<String>, val sensitive: Boolean)
-    private fun signature() = PayloadProcessor.rules.let { Signature(it.keywords, it.tags, it.authors, it.caseSensitive) }
+    private data class Signature(
+        val keywords: List<String>, val tags: List<String>, val authors: List<String>, val sensitive: Boolean,
+        val minimumViews: Long, val minimumBookmarks: Long
+    )
+    private fun signature() = PayloadProcessor.rules.let {
+        Signature(it.keywords, it.tags, it.authors, it.caseSensitive, it.minimumViews, it.minimumBookmarks)
+    }
     private class Session(val source: WeakReference<Activity>, val anchor: DetailListReturn.Anchor?,
         val entry: Signature, val permit: AuthorPreview.PagePermit?) {
         var detail = WeakReference<Activity>(null)

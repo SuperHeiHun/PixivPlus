@@ -6,10 +6,13 @@ class FilterRules(
     val keywords: List<String>,
     val tags: List<String>,
     val authors: List<String>,
-    val caseSensitive: Boolean
+    val caseSensitive: Boolean,
+    val minimumViews: Long = 0L,
+    val minimumBookmarks: Long = 0L
 ) {
 
-    val hasRules: Boolean = keywords.isNotEmpty() || tags.isNotEmpty() || authors.isNotEmpty()
+    val hasRules: Boolean = keywords.isNotEmpty() || tags.isNotEmpty() || authors.isNotEmpty() ||
+        minimumViews > 0L || minimumBookmarks > 0L
 
     fun matches(item: JSONObject, previewAuthorId: Long? = null): Boolean {
         if (!hasRules) return false
@@ -24,6 +27,8 @@ class FilterRules(
                     return true
                 }
             }
+            if (matchesMinimum(item, "total_view", minimumViews) ||
+                matchesMinimum(item, "total_bookmarks", minimumBookmarks)) return true
             if (tags.isNotEmpty()) {
                 val array = item.optJSONArray("tags")
                 if (array != null) {
@@ -37,6 +42,17 @@ class FilterRules(
             }
             if (matchesAuthor(item, previewAuthorId)) return true
         } catch (_: Throwable) {
+        }
+        return false
+    }
+
+    private fun matchesMinimum(item: JSONObject, key: String, minimum: Long): Boolean {
+        if (minimum <= 0L) return false
+        val model = item.optJSONObject("app_model")
+        for (source in listOfNotNull(model, item)) {
+            if (!source.has(key) || source.isNull(key)) continue
+            val value = source.optLong(key, -1L)
+            if (value >= 0L) return value < minimum
         }
         return false
     }
@@ -84,7 +100,7 @@ class FilterRules(
     }
 
     fun describe(): String {
-        return "keyword=${keywords.size}, tag=${tags.size}, author=${authors.size}, caseSensitive=$caseSensitive"
+        return "keyword=${keywords.size}, tag=${tags.size}, author=${authors.size}, minViews=$minimumViews, minBookmarks=$minimumBookmarks, caseSensitive=$caseSensitive"
     }
 
     private fun contains(haystack: String, needle: String): Boolean {

@@ -17,7 +17,9 @@ internal object FilterEntityReader {
         }
         return FilterWork(id, EntityReader.title(entity), EntityReader.caption(entity),
             getter(entity, "getDescription") as? String, EntityReader.authorId(entity),
-            EntityReader.authorName(entity), EntityReader.authorAccount(entity), tags)
+            EntityReader.authorName(entity), EntityReader.authorAccount(entity), tags,
+            (ReflectUtil.readField(entity, "totalView") as? Number)?.toLong(),
+            (ReflectUtil.readField(entity, "totalBookmarks") as? Number)?.toLong())
     }
 
     private fun getter(value: Any, name: String) = ReflectUtil.invoke(value, ReflectUtil.findMethod(value.javaClass, name))
