@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Dialog
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
+import com.heihun.pixivplus.core.Runtime
+import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.i18n.SettingsText as S
 import com.heihun.pixivplus.core.navigation.IdJumpPolicy
 import com.heihun.pixivplus.core.util.ForegroundActivityTracker
@@ -20,7 +22,7 @@ internal object IdJumpDialog {
         if (!ForegroundActivityTracker.isResumed(activity) || dialogs[activity]?.get()?.isShowing == true) return
         val dialog = UiKit.dialog(activity)
         val root = UiKit.dialogSurface(activity)
-        var selected = IdJumpPolicy.Type.AUTHOR
+        var selected = savedType()
         var submitting = false
         fun label(type: IdJumpPolicy.Type) = when (type) {
             IdJumpPolicy.Type.AUTHOR -> S.ID_JUMP_AUTHOR()
@@ -51,7 +53,9 @@ internal object IdJumpDialog {
         typeRow.setOnClickListener {
             ChoiceDialog.show(activity, S.ID_JUMP_TYPE(), IdJumpPolicy.Type.entries.map(::label), selected.ordinal) { index ->
                 if (!dialog.isShowing || !ForegroundActivityTracker.isResumed(activity)) return@show
-                selected = IdJumpPolicy.Type.entries[index]
+                val chosen = IdJumpPolicy.Type.entries.getOrNull(index) ?: return@show
+                selected = chosen
+                saveType(chosen)
                 val texts = (typeRow as? android.view.ViewGroup)?.getChildAt(0) as? android.view.ViewGroup
                 (texts?.getChildAt(1) as? android.widget.TextView)?.text = label(selected)
                 field.hint = label(selected)
@@ -71,5 +75,18 @@ internal object IdJumpDialog {
         dialog.show()
         UiKit.applyDialogWidth(dialog, 0.92f, 520)
         UiKit.animateDialogIn(root)
+    }
+
+    private fun savedType(): IdJumpPolicy.Type = try {
+        IdJumpPolicy.typeFromKey(Runtime.configOrNull()?.get(ConfigKeys.ID_JUMP_TYPE))
+    } catch (_: Throwable) {
+        IdJumpPolicy.Type.AUTHOR
+    }
+
+    private fun saveType(type: IdJumpPolicy.Type) {
+        try {
+            Runtime.configOrNull()?.put(ConfigKeys.ID_JUMP_TYPE, type.key)
+        } catch (_: Throwable) {
+        }
     }
 }

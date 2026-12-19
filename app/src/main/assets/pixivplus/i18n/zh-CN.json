@@ -349,7 +349,7 @@
     "settings.filter_search_rate_invalid": "请输入至少为 1 的整数",
     "settings.filters": "过滤规则",
     "settings.id_jump": "ID 跳转",
-    "settings.id_jump_hint": "选择作者 PID/UID、插画/漫画作品 ID 或小说 ID，输入正整数后打开。也可长按主界面左上角菜单按钮进入；普通跳转不会临时解除过滤。",
+    "settings.id_jump_hint": "选择作者 PID/UID、插画/漫画作品 ID 或小说 ID，输入正整数后打开；上次选择的跳转类型会自动保存。也可长按主界面左上角菜单按钮进入；普通跳转不会临时解除过滤。",
     "settings.id_jump_type": "跳转类型",
     "settings.id_jump_author": "作者 PID/UID",
     "settings.id_jump_illust": "插画/漫画作品 ID",

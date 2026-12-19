@@ -1,5 +1,7 @@
 package com.heihun.pixivplus.core.config
 
+import com.heihun.pixivplus.core.navigation.IdJumpPolicy
+
 class ConfigKey<T>(
     val name: String,
     val defaultValue: T,
@@ -37,6 +39,10 @@ object ConfigKeys {
     val PAWCHIVE_SEARCH_ENABLED = ConfigKey("pawchive_search_enabled", false, { it.toString() }, { it.toBoolean() })
     val ILLUST_BADGE_ENABLED = ConfigKey("illust_badge_enabled", false, { it.toString() }, { it.toBoolean() })
     val COPY_ID_ENABLED = ConfigKey("copy_id_enabled", false, { it.toString() }, { it.toBoolean() })
+
+    /** ID 跳转上次选择的类型，随常规设置保存与备份；非法值回退作者。 */
+    val ID_JUMP_TYPE = ConfigKey("id_jump_type", IdJumpPolicy.Type.AUTHOR.key,
+        IdJumpPolicy::normalizeType, IdJumpPolicy::normalizeType)
 
     val INTERACTION_CONFIRM_ENABLED = ConfigKey("interaction_confirm_enabled", false, { it.toString() }, { it.toBoolean() })
     val CONFIRM_BOOKMARK_ADD = ConfigKey("confirm_bookmark_add", false, { it.toString() }, { it.toBoolean() })

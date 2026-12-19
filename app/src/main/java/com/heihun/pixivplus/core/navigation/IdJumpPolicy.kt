@@ -4,7 +4,15 @@ import com.heihun.pixivplus.core.translate.CaptionLinks
 
 /** 仅生成固定的 Pixiv 站内目标；不从输入中猜测类型或提取任意 URL。 */
 internal object IdJumpPolicy {
-    enum class Type(val path: String) { AUTHOR("users"), ILLUST("illusts"), NOVEL("novels") }
+    enum class Type(val key: String, val path: String) {
+        AUTHOR("author", "users"),
+        ILLUST("illust", "illusts"),
+        NOVEL("novel", "novels")
+    }
+
+    fun typeFromKey(value: String?): Type = Type.entries.firstOrNull { it.key == value } ?: Type.AUTHOR
+
+    fun normalizeType(value: String): String = typeFromKey(value).key
 
     fun link(type: Type, input: String): CaptionLinks.Link? {
         val raw = input.trim()

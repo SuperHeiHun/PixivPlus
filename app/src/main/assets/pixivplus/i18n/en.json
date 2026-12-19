@@ -349,7 +349,7 @@
     "settings.filter_search_rate_invalid": "Enter a whole number greater than or equal to 1",
     "settings.filters": "Filter rules",
     "settings.id_jump": "Open by ID",
-    "settings.id_jump_hint": "Choose an author PID/UID, illustration/manga ID or novel ID, then enter a positive integer. You can also long-press the main screen's top-left menu button. Normal navigation does not bypass filters.",
+    "settings.id_jump_hint": "Choose an author PID/UID, illustration/manga ID or novel ID, then enter a positive integer. The last selected destination type is saved automatically. You can also long-press the main screen's top-left menu button. Normal navigation does not bypass filters.",
     "settings.id_jump_type": "Destination type",
     "settings.id_jump_author": "Author PID/UID",
     "settings.id_jump_illust": "Illustration/manga ID",

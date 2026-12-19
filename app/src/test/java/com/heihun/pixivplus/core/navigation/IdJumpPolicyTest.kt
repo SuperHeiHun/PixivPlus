@@ -1,5 +1,6 @@
 package com.heihun.pixivplus.core.navigation
 
+import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.translate.CaptionLinks
 import com.heihun.pixivplus.core.translate.LinkNavigationPolicy
 import org.junit.Assert.*
@@ -62,5 +63,25 @@ class IdJumpPolicyTest {
             assertEquals(link.deepLink, CaptionLinks.fromUrl(link.webUrl, 0, link.webUrl.length)!!.deepLink)
             assertFalse(LinkNavigationPolicy.needsConfirmation(true, link))
         }
+    }
+
+    @Test fun savedJumpTypeDefaultsToAuthorAndNormalizesStoredValues() {
+        assertEquals("author", ConfigKeys.ID_JUMP_TYPE.defaultValue)
+        assertEquals("author", ConfigKeys.ID_JUMP_TYPE.decode("author"))
+        assertEquals("illust", ConfigKeys.ID_JUMP_TYPE.decode("illust"))
+        assertEquals("novel", ConfigKeys.ID_JUMP_TYPE.decode("novel"))
+        assertEquals("author", ConfigKeys.ID_JUMP_TYPE.decode("unknown"))
+        assertEquals("author", ConfigKeys.ID_JUMP_TYPE.encode(""))
+        assertEquals("novel", ConfigKeys.ID_JUMP_TYPE.encode("novel"))
+        assertFalse(ConfigKeys.ID_JUMP_TYPE.name in ConfigKeys.LOCAL_ONLY_NAMES)
+    }
+
+    @Test fun savedJumpTypeRoundTripsThroughPolicy() {
+        for (type in IdJumpPolicy.Type.entries) {
+            assertEquals(type, IdJumpPolicy.typeFromKey(ConfigKeys.ID_JUMP_TYPE.decode(type.key)))
+            assertEquals(type.key, IdJumpPolicy.normalizeType(type.key))
+        }
+        assertEquals(IdJumpPolicy.Type.AUTHOR, IdJumpPolicy.typeFromKey(null))
+        assertEquals(IdJumpPolicy.Type.AUTHOR, IdJumpPolicy.typeFromKey("ILLUST"))
     }
 }
