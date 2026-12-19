@@ -37,6 +37,7 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
 
     private companion object {
         const val RECORD_INTERVAL_MS = 30000L
+        val metricKeys = listOf("total_view", "total_bookmarks", "total_comments", "is_bookmarked")
     }
 
     override fun hook(host: Host) {
@@ -172,6 +173,16 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
         val height = EntityReader.height(entity).takeIf { it > 0 } ?: (work?.height ?: 0)
         val originalUrl = EntityReader.originalUrl(entity) ?: work?.originalUrl
         val pageImages = EntityReader.pageImages(entity).ifEmpty { work?.pageImages.orEmpty() }
+        val entityTotalView = EntityReader.totalView(entity)
+        val entityTotalBookmarks = EntityReader.totalBookmarks(entity)
+        val entityTotalComments = EntityReader.totalComments(entity)
+        val entityIsBookmarked = EntityReader.isBookmarked(entity) ?: false
+        val entityStatsEmpty = entityTotalView <= 0 && entityTotalBookmarks <= 0 &&
+            entityTotalComments <= 0 && !entityIsBookmarked
+        val totalView = (if (entityStatsEmpty) work?.totalView ?: 0 else entityTotalView).coerceAtLeast(0)
+        val totalBookmarks = (if (entityStatsEmpty) work?.totalBookmarks ?: 0 else entityTotalBookmarks).coerceAtLeast(0)
+        val totalComments = (if (entityStatsEmpty) work?.totalComments ?: 0 else entityTotalComments).coerceAtLeast(0)
+        val isBookmarked = if (entityStatsEmpty) work?.isBookmarked ?: false else entityIsBookmarked
         com.heihun.pixivplus.core.WorkContext.update(
             com.heihun.pixivplus.core.WorkSnapshot(
                 id = id,
@@ -207,8 +218,13 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
                     width = width,
                     height = height,
                     originalUrl = originalUrl,
-                    pageImages = PageImageCodec.encode(pageImages)
-                )
+                    pageImages = PageImageCodec.encode(pageImages),
+                    totalView = totalView,
+                    totalBookmarks = totalBookmarks,
+                    totalComments = totalComments,
+                    isBookmarked = isBookmarked
+                ),
+                preserveStats = entityStatsEmpty
             )
         }
     }
@@ -226,6 +242,11 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
         val key = key(type, id)
         if (enriched.containsKey(key)) return
         val work = PayloadProcessor.lookupWork(id)
+        val totalView = work?.totalView ?: 0
+        val totalBookmarks = work?.totalBookmarks ?: 0
+        val totalComments = work?.totalComments ?: 0
+        val isBookmarked = work?.isBookmarked ?: false
+        val statsEmpty = totalView <= 0 && totalBookmarks <= 0 && totalComments <= 0 && !isBookmarked
         executor.execute {
             val dao = Runtime.historyDaoOrNull() ?: return@execute
             dao.upsert(
@@ -243,8 +264,13 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
                     width = work?.width ?: 0,
                     height = work?.height ?: 0,
                     originalUrl = work?.originalUrl,
-                    pageImages = PageImageCodec.encode(work?.pageImages.orEmpty())
-                )
+                    pageImages = PageImageCodec.encode(work?.pageImages.orEmpty()),
+                    totalView = totalView,
+                    totalBookmarks = totalBookmarks,
+                    totalComments = totalComments,
+                    isBookmarked = isBookmarked
+                ),
+                preserveStats = statsEmpty
             )
         }
     }
@@ -267,9 +293,10 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
         if (authorId != null) {
             saveAuthorProfile(authorId, user?.optString("name")?.ifEmpty { null }, account, avatar)
         }
+        val preserveStats = !hasAnyMetric(item)
         executor.execute {
             val dao = Runtime.historyDaoOrNull() ?: return@execute
-            dao.upsert(buildItem(item, type, id))
+            dao.upsert(buildItem(item, type, id), preserveStats = preserveStats)
         }
     }
 
@@ -310,8 +337,36 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
             width = item.optInt("width"),
             height = item.optInt("height"),
             originalUrl = originalUrl,
-            pageImages = PageImageCodec.encode(metaPages)
+            pageImages = PageImageCodec.encode(metaPages),
+            totalView = metricInt(item, "total_view"),
+            totalBookmarks = metricInt(item, "total_bookmarks"),
+            totalComments = metricInt(item, "total_comments"),
+            isBookmarked = metricBoolean(item, "is_bookmarked")
         )
+    }
+
+    private fun hasAnyMetric(item: JSONObject): Boolean {
+        val model = item.optJSONObject("app_model")
+        return metricKeys.any { key -> item.has(key) || model?.has(key) == true }
+    }
+
+    private fun metricInt(item: JSONObject, key: String): Int {
+        val model = item.optJSONObject("app_model")
+        val value = when {
+            item.has(key) -> item.optInt(key, 0)
+            model?.has(key) == true -> model.optInt(key, 0)
+            else -> 0
+        }
+        return value.coerceAtLeast(0)
+    }
+
+    private fun metricBoolean(item: JSONObject, key: String): Boolean {
+        val model = item.optJSONObject("app_model")
+        return when {
+            item.has(key) -> item.optBoolean(key, false)
+            model?.has(key) == true -> model.optBoolean(key, false)
+            else -> false
+        }
     }
 
     private fun joinTags(array: JSONArray?): String? {

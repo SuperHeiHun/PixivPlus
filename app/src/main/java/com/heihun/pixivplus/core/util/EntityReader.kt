@@ -74,6 +74,28 @@ object EntityReader {
         return ReflectUtil.readField(entity, "height") as? Int ?: 0
     }
 
+    fun totalView(entity: Any): Int {
+        return int(entity, "getTotalView")
+    }
+
+    fun totalBookmarks(entity: Any): Int {
+        return int(entity, "getTotalBookmarks")
+    }
+
+    fun totalComments(entity: Any): Int {
+        return int(entity, "getTotalComments")
+    }
+
+    fun isBookmarked(entity: Any): Boolean? {
+        val method = ReflectUtil.findMethod(entity.javaClass, "getIsBookmarked") ?: return null
+        return ReflectUtil.invoke(entity, method) as? Boolean
+    }
+
+    private fun int(entity: Any, getter: String): Int {
+        val method = ReflectUtil.findMethod(entity.javaClass, getter) ?: return 0
+        return ReflectUtil.invoke(entity, method) as? Int ?: 0
+    }
+
     fun originalUrl(entity: Any): String? {
         val singlePage = ReflectUtil.readField(entity, "metaSinglePage") ?: return null
         val method = ReflectUtil.findMethod(singlePage.javaClass, "getOriginalImageUrl") ?: return null

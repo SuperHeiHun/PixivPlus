@@ -33,6 +33,10 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                 height INTEGER NOT NULL DEFAULT 0,
                 original_url TEXT,
                 page_images TEXT,
+                total_view INTEGER NOT NULL DEFAULT 0,
+                total_bookmarks INTEGER NOT NULL DEFAULT 0,
+                total_comments INTEGER NOT NULL DEFAULT 0,
+                is_bookmarked INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (type, content_id)
             )
             """.trimIndent()
@@ -80,7 +84,11 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
             "width" to "INTEGER NOT NULL DEFAULT 0",
             "height" to "INTEGER NOT NULL DEFAULT 0",
             "original_url" to "TEXT",
-            "page_images" to "TEXT"
+            "page_images" to "TEXT",
+            "total_view" to "INTEGER NOT NULL DEFAULT 0",
+            "total_bookmarks" to "INTEGER NOT NULL DEFAULT 0",
+            "total_comments" to "INTEGER NOT NULL DEFAULT 0",
+            "is_bookmarked" to "INTEGER NOT NULL DEFAULT 0"
         )
         for ((name, declaration) in additions) {
             if (columns.contains(name)) continue
@@ -121,7 +129,7 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
 
     companion object {
         const val DATABASE_NAME = "pixiv_local_plus.db"
-        const val DATABASE_VERSION = 3
+        const val DATABASE_VERSION = 4
 
         const val HISTORY_TABLE = "history"
         const val FILTER_RULE_TABLE = "filter_rule"

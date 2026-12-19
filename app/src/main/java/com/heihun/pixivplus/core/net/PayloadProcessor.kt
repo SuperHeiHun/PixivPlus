@@ -63,7 +63,11 @@ object PayloadProcessor {
         val width: Int = 0,
         val height: Int = 0,
         val originalUrl: String? = null,
-        val pageImages: List<PageImage> = emptyList()
+        val pageImages: List<PageImage> = emptyList(),
+        val totalView: Int = 0,
+        val totalBookmarks: Int = 0,
+        val totalComments: Int = 0,
+        val isBookmarked: Boolean = false
     )
 
     fun lookupWork(id: Long): WorkInfo? = workIndex[id]
@@ -375,6 +379,10 @@ object PayloadProcessor {
         val pageImages = PageImageCodec.fromJson(
             item.optJSONArray("meta_pages") ?: model.optJSONArray("meta_pages")
         )
+        val totalView = statInt(item, model, "total_view") ?: existing?.totalView ?: 0
+        val totalBookmarks = statInt(item, model, "total_bookmarks") ?: existing?.totalBookmarks ?: 0
+        val totalComments = statInt(item, model, "total_comments") ?: existing?.totalComments ?: 0
+        val isBookmarked = statBoolean(item, model, "is_bookmarked") ?: existing?.isBookmarked ?: false
         if (workIndex.size > 2000) workIndex.clear()
         workIndex[id] = WorkInfo(
             id = id,
@@ -391,7 +399,11 @@ object PayloadProcessor {
             width = if (width > 0) width else (existing?.width ?: 0),
             height = if (height > 0) height else (existing?.height ?: 0),
             originalUrl = originalUrl ?: existing?.originalUrl,
-            pageImages = pageImages.ifEmpty { existing?.pageImages.orEmpty() }
+            pageImages = pageImages.ifEmpty { existing?.pageImages.orEmpty() },
+            totalView = totalView,
+            totalBookmarks = totalBookmarks,
+            totalComments = totalComments,
+            isBookmarked = isBookmarked
         )
         if (!caption.isNullOrEmpty() && captionSink != null) {
             val previousCaption = existing?.caption
@@ -407,6 +419,18 @@ object PayloadProcessor {
     private fun singlePageUrl(item: JSONObject): String? {
         val holder = item.optJSONObject("meta_single_page") ?: return null
         return PageImageCodec.stringOrNull(holder, "original_image_url")
+    }
+
+    private fun statInt(item: JSONObject, model: JSONObject, key: String): Int? {
+        if (item.has(key)) return item.optInt(key, 0).coerceAtLeast(0)
+        if (model !== item && model.has(key)) return model.optInt(key, 0).coerceAtLeast(0)
+        return null
+    }
+
+    private fun statBoolean(item: JSONObject, model: JSONObject, key: String): Boolean? {
+        if (item.has(key)) return item.optBoolean(key, false)
+        if (model !== item && model.has(key)) return model.optBoolean(key, false)
+        return null
     }
 
     private fun collectTags(array: JSONArray?): List<String> {

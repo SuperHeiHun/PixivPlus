@@ -243,6 +243,49 @@ class PayloadProcessorTest {
     }
 
     @Test
+    fun indexesWorkMetricsFromListResponse() {
+        PayloadProcessor.historyEnabled = true
+        val payload = feed(
+            illust(91001, "metrics", listOf("art"), "alice", "alice")
+                .put("total_view", 4321)
+                .put("total_bookmarks", 123)
+                .put("total_comments", 12)
+                .put("is_bookmarked", true)
+        )
+        PayloadProcessor.process(payload)
+        val work = PayloadProcessor.lookupWork(91001)
+        assertNotNull(work)
+        assertEquals(4321, work!!.totalView)
+        assertEquals(123, work.totalBookmarks)
+        assertEquals(12, work.totalComments)
+        assertTrue(work.isBookmarked)
+    }
+
+    @Test
+    fun indexesWrappedMetricsAndKeepsExistingWhenMissing() {
+        PayloadProcessor.historyEnabled = true
+        val wrapped = JSONObject()
+            .put("app_model", illust(91002, "wrapped", listOf("art"), "bob", "bob")
+                .put("total_view", 222)
+                .put("total_bookmarks", 33)
+                .put("total_comments", 4)
+                .put("is_bookmarked", false))
+        PayloadProcessor.process(feed(wrapped))
+        val first = PayloadProcessor.lookupWork(91002)
+        assertNotNull(first)
+        assertEquals(222, first!!.totalView)
+        assertEquals(33, first.totalBookmarks)
+        assertEquals(4, first.totalComments)
+        assertFalse(first.isBookmarked)
+
+        PayloadProcessor.process(feed(illust(91002, "wrapped", listOf("art"), "bob", "bob")))
+        val second = PayloadProcessor.lookupWork(91002)
+        assertEquals(222, second!!.totalView)
+        assertEquals(33, second.totalBookmarks)
+        assertEquals(4, second.totalComments)
+    }
+
+    @Test
     fun indexesListCaptionWhenCaptionFixEnabled() {
         PayloadProcessor.captionFixEnabled = true
         val payload = feed(illust(9001, "one", listOf("art"), "alice", "alice"))

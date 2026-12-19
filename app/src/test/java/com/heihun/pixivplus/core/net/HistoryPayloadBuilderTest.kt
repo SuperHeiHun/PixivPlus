@@ -25,7 +25,11 @@ class HistoryPayloadBuilderTest {
         width: Int = 0,
         height: Int = 0,
         originalUrl: String? = null,
-        pageImages: String? = null
+        pageImages: String? = null,
+        totalView: Int = 0,
+        totalBookmarks: Int = 0,
+        totalComments: Int = 0,
+        isBookmarked: Boolean = false
     ): HistoryDao.HistoryItem {
         return HistoryDao.HistoryItem(
             type = type,
@@ -41,7 +45,11 @@ class HistoryPayloadBuilderTest {
             width = width,
             height = height,
             originalUrl = originalUrl,
-            pageImages = pageImages
+            pageImages = pageImages,
+            totalView = totalView,
+            totalBookmarks = totalBookmarks,
+            totalComments = totalComments,
+            isBookmarked = isBookmarked
         )
     }
 
@@ -71,6 +79,41 @@ class HistoryPayloadBuilderTest {
         assertEquals(2, item.getJSONArray("tags").length())
         assertEquals("tag-a", item.getJSONArray("tags").getJSONObject(0).getString("name"))
         assertTrue(item.getString("create_date").contains("T"))
+    }
+
+    @Test
+    fun outputsStoredStatsForIllustItem() {
+        val item = HistoryPayloadBuilder.buildIllustItem(
+            row(
+                totalView = 12345,
+                totalBookmarks = 678,
+                totalComments = 90,
+                isBookmarked = true
+            )
+        )
+        assertNotNull(item)
+        assertEquals(12345, item!!.getInt("total_view"))
+        assertEquals(678, item.getInt("total_bookmarks"))
+        assertEquals(90, item.getInt("total_comments"))
+        assertTrue(item.getBoolean("is_bookmarked"))
+    }
+
+    @Test
+    fun outputsStoredStatsForNovelItem() {
+        val item = HistoryPayloadBuilder.buildNovelItem(
+            row(
+                type = "NOVEL",
+                totalView = 543,
+                totalBookmarks = 21,
+                totalComments = 3,
+                isBookmarked = true
+            )
+        )
+        assertNotNull(item)
+        assertEquals(543, item!!.getInt("total_view"))
+        assertEquals(21, item.getInt("total_bookmarks"))
+        assertEquals(3, item.getInt("total_comments"))
+        assertTrue(item.getBoolean("is_bookmarked"))
     }
 
     @Test

@@ -20,14 +20,35 @@ class HistoryDao(private val database: LocalDatabase) {
         val width: Int = 0,
         val height: Int = 0,
         val originalUrl: String? = null,
-        val pageImages: String? = null
+        val pageImages: String? = null,
+        val totalView: Int = 0,
+        val totalBookmarks: Int = 0,
+        val totalComments: Int = 0,
+        val isBookmarked: Boolean = false
+    )
+
+    private data class StatsRow(
+        val totalView: Int,
+        val totalBookmarks: Int,
+        val totalComments: Int,
+        val isBookmarked: Boolean
     )
 
     private val columns =
-        "type, content_id, title, author_id, author_name, thumbnail_url, tags, caption, page_count, visited_at, width, height, original_url, page_images"
+        "type, content_id, title, author_id, author_name, thumbnail_url, tags, caption, page_count, visited_at, width, height, original_url, page_images, total_view, total_bookmarks, total_comments, is_bookmarked"
 
-    fun upsert(item: HistoryItem): Boolean {
+    /**
+     * preserveStats 为 true 时，不把缺失/清零的统计覆盖到已有有效值上：
+     * 仅在数据库已有非零统计或已收藏时保留旧值。
+     */
+    fun upsert(item: HistoryItem, preserveStats: Boolean = false): Boolean {
         return try {
+            val db = database.writable()
+            val existing = if (preserveStats) readStats(db, item.type, item.contentId) else null
+            val totalView = if (existing != null && item.totalView <= 0) existing.totalView else item.totalView.coerceAtLeast(0)
+            val totalBookmarks = if (existing != null && item.totalBookmarks <= 0) existing.totalBookmarks else item.totalBookmarks.coerceAtLeast(0)
+            val totalComments = if (existing != null && item.totalComments <= 0) existing.totalComments else item.totalComments.coerceAtLeast(0)
+            val isBookmarked = if (existing != null && !item.isBookmarked) existing.isBookmarked else item.isBookmarked
             val values = ContentValues().apply {
                 put("type", item.type)
                 put("content_id", item.contentId)
@@ -43,11 +64,32 @@ class HistoryDao(private val database: LocalDatabase) {
                 put("height", item.height)
                 put("original_url", item.originalUrl)
                 put("page_images", item.pageImages)
+                put("total_view", totalView)
+                put("total_bookmarks", totalBookmarks)
+                put("total_comments", totalComments)
+                put("is_bookmarked", if (isBookmarked) 1 else 0)
             }
-            database.writable().replace(LocalDatabase.HISTORY_TABLE, null, values) > 0
+            db.replace(LocalDatabase.HISTORY_TABLE, null, values) > 0
         } catch (t: Throwable) {
             ModuleLog.e("HistoryDao", "upsert failed", t)
             false
+        }
+    }
+
+    private fun readStats(
+        db: android.database.sqlite.SQLiteDatabase,
+        type: String,
+        contentId: Long
+    ): StatsRow? {
+        val sql = "SELECT total_view, total_bookmarks, total_comments, is_bookmarked FROM ${LocalDatabase.HISTORY_TABLE} WHERE type = ? AND content_id = ?"
+        return db.rawQuery(sql, arrayOf(type, contentId.toString())).use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            StatsRow(
+                totalView = if (cursor.isNull(0)) 0 else cursor.getInt(0),
+                totalBookmarks = if (cursor.isNull(1)) 0 else cursor.getInt(1),
+                totalComments = if (cursor.isNull(2)) 0 else cursor.getInt(2),
+                isBookmarked = !cursor.isNull(3) && cursor.getInt(3) != 0
+            )
         }
     }
 
@@ -201,7 +243,11 @@ class HistoryDao(private val database: LocalDatabase) {
             width = if (cursor.isNull(10)) 0 else cursor.getInt(10),
             height = if (cursor.isNull(11)) 0 else cursor.getInt(11),
             originalUrl = cursor.getString(12),
-            pageImages = cursor.getString(13)
+            pageImages = cursor.getString(13),
+            totalView = if (cursor.isNull(14)) 0 else cursor.getInt(14),
+            totalBookmarks = if (cursor.isNull(15)) 0 else cursor.getInt(15),
+            totalComments = if (cursor.isNull(16)) 0 else cursor.getInt(16),
+            isBookmarked = !cursor.isNull(17) && cursor.getInt(17) != 0
         )
     }
 }
