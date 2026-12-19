@@ -17,6 +17,11 @@ class FeatureMenuOrderTest {
         assertTrue(order.all { it in 1..65535 })
     }
 
+    @Test fun `copy id order follows existing feature items and stays in range`() {
+        assertTrue(FeatureMenuOrder.COPY_ID > FeatureMenuOrder.PAWCHIVE_SEARCH)
+        assertTrue(FeatureMenuOrder.COPY_ID in 1..65535)
+    }
+
     @Test fun `feature injection timing does not affect resulting order`() {
         repeat(100) { seed ->
             assertEquals(listOf(0) + order, (order.shuffled(kotlin.random.Random(seed)) + 0).sorted())

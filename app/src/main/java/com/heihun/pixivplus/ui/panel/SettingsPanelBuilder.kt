@@ -341,6 +341,9 @@ object SettingsPanelBuilder {
         addRow(card, UiKit.switchRow(activity, S.ILLUST_BADGE(), S.ILLUST_BADGE_HINT(),
             configValue(ConfigKeys.ILLUST_BADGE_ENABLED)
         ) { checked -> putConfig(ConfigKeys.ILLUST_BADGE_ENABLED, checked) })
+        addRow(card, UiKit.switchRow(activity, S.COPY_ID(), S.COPY_ID_HINT(),
+            configValue(ConfigKeys.COPY_ID_ENABLED)
+        ) { checked -> putConfig(ConfigKeys.COPY_ID_ENABLED, checked) })
         addRow(card, UiKit.switchRow(
             activity,
             S.CAPTION_COLLAPSE(),

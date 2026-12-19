@@ -15,5 +15,6 @@ class FeatureMenuIdsTest {
         assertTrue(ids.isNotEmpty())
         assertEquals("Menu IDs: $ids", ids.size, ids.map { it.first }.distinct().size)
         assertTrue(ids.any { it.second == "NetworkReconnectFeature.kt" && it.third == "ID_RECONNECT" })
+        assertTrue(ids.any { it.second == "CopyIdFeature.kt" && it.third == "ID_COPY_ID" })
     }
 }
