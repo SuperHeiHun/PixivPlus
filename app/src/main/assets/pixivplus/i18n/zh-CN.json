@@ -669,6 +669,8 @@
     "interaction.host_failed": "Pixiv 未能完成操作，请检查当前状态后再重试。",
     "settings.pawchive_search": "Pawchive 作者搜索",
     "settings.pawchive_search_hint": "在作者页或插画页右上菜单，选择通过作者用户名或简介 FANBOX 链接中的注册名搜索。默认关闭；选定关键词后才打开外部网站。",
+    "settings.illust_badge": "插画角标",
+    "settings.illust_badge_hint": "在插画缩略图左上角显示 WEB 风格 R-18、R-18G 与 AI 角标。默认关闭；限制、屏蔽与隐藏遮罩仍会盖住角标。",
     "work.pawchive_search": "在 Pawchive 搜索作者",
     "work.pawchive_search_hint": "选择用户名或 FANBOX 注册名。关键词会发送到 pawchive.pw，结果由网站提供，不保证同名作者是同一人。",
     "work.pawchive_by_username": "用户名：%1$s",

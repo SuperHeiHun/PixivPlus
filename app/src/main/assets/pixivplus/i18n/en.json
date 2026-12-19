@@ -669,6 +669,8 @@
     "interaction.host_failed": "Pixiv could not complete the action. Check its current state before trying again.",
     "settings.pawchive_search": "Pawchive creator search",
     "settings.pawchive_search_hint": "Use the creator profile or artwork menu to search by creator username or a FANBOX registration name in the description. Off by default; the website opens only after choosing a query.",
+    "settings.illust_badge": "Illustration badges",
+    "settings.illust_badge_hint": "Show web-style R-18, R-18G and AI badges in the top-left corner of illustration thumbnails. Off by default; restricted, muted and hidden covers still draw above the badges.",
     "work.pawchive_search": "Search creator on Pawchive",
     "work.pawchive_search_hint": "Choose a username or FANBOX registration name. The query is sent to pawchive.pw. Results are provided by the website; matching names do not prove identity.",
     "work.pawchive_by_username": "Username: %1$s",
