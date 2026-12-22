@@ -1,40 +1,57 @@
 package com.heihun.pixivplus.core.net
 
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
-import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.Runtime
-import com.heihun.pixivplus.core.util.ForegroundActivityTracker
+import com.heihun.pixivplus.core.log.ModuleLog
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
-/** Restores the public author comment and social URLs that the Android API omits. */
+/** Page-scoped asynchronous fetch of the public author profile used by the profile header overlay. */
 internal object AuthorProfileFix {
     private const val TAG = "AuthorProfileFix"
-    private const val URL_TEMPLATE = "https://www.pixiv.net/ajax/user/%d?lang=zh"
-    private const val PROFILE_ACTIVITY = "jp.pxv.android.feature.userprofile.activity.UserProfileActivity"
+    private const val PROFILE_URL = "https://www.pixiv.net/ajax/user/%d?full=1&lang=zh"
     private const val TTL_MS = 10 * 60 * 1000L
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
-    private val cache = ConcurrentHashMap<Long, Entry>()
-    private val inflight = java.util.Collections.newSetFromMap(ConcurrentHashMap<Long, Boolean>())
-    private data class Entry(val time: Long, val text: String)
+    private val cache = ConcurrentHashMap<Long, CacheEntry>()
+    private val callbacks = HashMap<Long, MutableList<(AuthorProfileContent?) -> Unit>>()
+    private val lock = Any()
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "plp-author-profile-links").apply { isDaemon = true } }
 
-    fun restore(appPayload: String, authorId: Long): String {
-        if (authorId <= 0) return appPayload
-        val activity = ForegroundActivityTracker.resumedActivity() ?: return appPayload
-        if (activity.javaClass.name != PROFILE_ACTIVITY || activity.intent?.getLongExtra("USER_ID", -1L) != authorId)
-            return appPayload
-        val now = System.currentTimeMillis()
-        val cached = cache[authorId]?.takeIf { now - it.time in 0..TTL_MS }
-        val web = cached?.text ?: fetch(authorId)?.also {
-            if (cache.size > 500) cache.clear()
-            cache[authorId] = Entry(now, it)
+    private data class CacheEntry(val time: Long, val content: AuthorProfileContent)
+
+    fun load(authorId: Long, callback: (AuthorProfileContent?) -> Unit) {
+        if (authorId <= 0) { callback(null); return }
+        cache[authorId]?.takeIf { System.currentTimeMillis() - it.time in 0..TTL_MS }?.let {
+            main.post { callback(it.content) }
+            return
         }
-        if (web == null) return appPayload
-        return AuthorProfilePayload.merge(appPayload, web, authorId) ?: appPayload
+        val start = synchronized(lock) {
+            val waiting = callbacks[authorId]
+            if (waiting != null) {
+                waiting.add(callback)
+                false
+            } else {
+                callbacks[authorId] = mutableListOf(callback)
+                true
+            }
+        }
+        if (!start) return
+        worker.execute {
+            val content = fetch(authorId)
+            if (content != null) {
+                if (cache.size > 500) cache.clear()
+                cache[authorId] = CacheEntry(System.currentTimeMillis(), content)
+            }
+            val waiting = synchronized(lock) { callbacks.remove(authorId).orEmpty() }
+            main.post { waiting.forEach { it(content) } }
+        }
     }
 
-    private fun fetch(authorId: Long): String? {
-        if (!inflight.add(authorId)) return null
+    private fun fetch(authorId: Long): AuthorProfileContent? {
         return try {
             val store = Runtime.configOrNull() ?: return null
             val headers = linkedMapOf(
@@ -46,18 +63,16 @@ internal object AuthorProfileFix {
             val cookie = try { CookieManager.getInstance().getCookie("https://www.pixiv.net") }
                 catch (_: Throwable) { null }
             cookie?.takeIf(String::isNotBlank)?.let { headers["Cookie"] = it }
-            val response = ProxyHttp.get(store, URL(String.format(java.util.Locale.ROOT, URL_TEMPLATE, authorId)), headers,
+            val response = ProxyHttp.get(store, URL(String.format(java.util.Locale.ROOT, PROFILE_URL, authorId)), headers,
                 maxBodyChars = 2 * 1024 * 1024, connectTimeoutMs = 4000, readTimeoutMs = 6000) ?: return null
             if (response.code != 200) {
-                ModuleLog.d(TAG, "profile fallback HTTP ${response.code} for UID $authorId")
+                ModuleLog.d(TAG, "profile request returned HTTP ${response.code}")
                 return null
             }
-            response.body
+            AuthorProfilePayload.parseWebProfile(response.body, authorId)
         } catch (t: Throwable) {
-            ModuleLog.w(TAG, "profile fallback failed for UID $authorId (${t.javaClass.simpleName})")
+            ModuleLog.w(TAG, "public profile request failed (${t.javaClass.simpleName})")
             null
-        } finally {
-            inflight.remove(authorId)
         }
     }
 }

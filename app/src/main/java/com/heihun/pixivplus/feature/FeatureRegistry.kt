@@ -39,6 +39,7 @@ object FeatureRegistry {
         features.add(com.heihun.pixivplus.feature.pawchive.PawchiveSearchFeature())
         features.add(com.heihun.pixivplus.feature.badge.IllustBadgeFeature())
         features.add(com.heihun.pixivplus.feature.copyid.CopyIdFeature())
+        features.add(com.heihun.pixivplus.feature.authorprofile.AuthorProfileLinksFeature())
 
         for (feature in features) {
             try {
@@ -56,6 +57,7 @@ object FeatureRegistry {
         watchedKeys.add(ConfigKeys.ADS_REMOVAL)
         watchedKeys.add(ConfigKeys.CAPTION_FIX)
         watchedKeys.add(ConfigKeys.CAPTION_LINKS_ENABLED)
+        watchedKeys.add(ConfigKeys.AUTHOR_PROFILE_ENABLED)
         watchedKeys.add(ConfigKeys.CAPTION_COLLAPSE_ENABLED)
         watchedKeys.add(ConfigKeys.CAPTION_COLLAPSE_POSITION)
         watchedKeys.add(ConfigKeys.CAPTION_COLLAPSE_LINES)

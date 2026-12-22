@@ -3,77 +3,88 @@ package com.heihun.pixivplus.core.net
 import org.json.JSONObject
 import java.net.URI
 
-/** Strictly matches the author-detail request and merges only same-UID web profile fields. */
+internal data class AuthorProfileLink(val label: String, val url: String)
+internal data class AuthorProfileContent(
+    val bio: String,
+    val links: List<AuthorProfileLink>,
+    val bioHtml: String = ""
+)
+
+/** Extracts a same-UID native bio value and standalone links, never links from the biography. */
 internal object AuthorProfilePayload {
-    fun authorId(method: String, url: String): Long? {
+    fun parseWebProfile(webText: String, expectedId: Long): AuthorProfileContent? {
         return try {
-            val uri = URI(url)
-            if (!method.equals("GET", ignoreCase = true) || !uri.scheme.equals("https", true) ||
-                !uri.host.equals("app-api.pixiv.net", true) || uri.port != -1 ||
-                uri.rawPath != "/v1/user/detail") return null
-            val id = uri.rawQuery.orEmpty().split('&').asSequence()
-                .mapNotNull { part ->
-                    val pair = part.split('=', limit = 2)
-                    if (pair.firstOrNull() == "user_id") pair.getOrNull(1)?.toLongOrNull() else null
-                }.firstOrNull() ?: return null
-            id.takeIf { it in 1..999_999_999_999L }
+            if (webText.length > MAX_BODY_CHARS || expectedId <= 0) return null
+            val root = JSONObject(webText)
+            if (root.optBoolean("error")) return null
+            val body = root.optJSONObject("body") ?: return null
+            // Pixiv's real ajax/user/{id} payload places userId/comment/webpage/social
+            // directly under body, unlike the app-api UserResponse model.
+            val responseId = body.optLong("userId", body.optLong("id", 0L))
+            if (responseId != expectedId) return null
+
+            val links = LinkedHashMap<String, AuthorProfileLink>()
+            fun add(label: String, raw: String, emailAllowed: Boolean = false) {
+                val url = safeUrl(raw, emailAllowed) ?: return
+                links.putIfAbsent(url, AuthorProfileLink(label, url))
+            }
+            add("homepage", body.optString("webpage"))
+            add("x", body.optString("twitter_url"))
+            body.optJSONObject("social")?.let { social ->
+                val keys = social.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val item = social.opt(key)
+                    val raw = when (item) {
+                        is String -> item
+                        is JSONObject -> item.optString("url").ifBlank { item.optString("link") }
+                        else -> ""
+                    }
+                    add(labelFor(key), raw, key.contains("mail", ignoreCase = true))
+                }
+            }
+            // Return comment/commentHtml for the host's native Compose biography link enhancer.
+            // Never add links from either field to the standalone icon row.
+            AuthorProfileContent(
+                body.optString("comment").take(MAX_BIO_CHARS),
+                links.values.take(MAX_LINKS),
+                body.optString("commentHtml").take(MAX_BIO_CHARS * 2)
+            )
         } catch (_: Exception) { null }
     }
 
-    fun merge(appText: String, webText: String, expectedId: Long): String? {
-        return try {
-            if (appText.length > MAX_BODY_CHARS || webText.length > MAX_BODY_CHARS || expectedId <= 0) return null
-            val app = JSONObject(appText)
-            val web = JSONObject(webText)
-            if (app.optBoolean("error") || web.optBoolean("error")) return null
-            val appUser = app.optJSONObject("user") ?: return null
-            val appProfile = app.optJSONObject("profile") ?: return null
-            val body = web.optJSONObject("body") ?: return null
-            val webUser = body.optJSONObject("user") ?: return null
-            val webProfile = body.optJSONObject("profile") ?: return null
-            if (appUser.optLong("id") != expectedId || webUser.optLong("id") != expectedId) return null
+    private fun safeUrl(raw: String, emailAllowed: Boolean): String? {
+        val value = raw.trim().takeIf { it.isNotEmpty() && it.length <= MAX_URL_CHARS } ?: return null
+        if (emailAllowed) {
+            val address = value.removePrefix("mailto:").takeIf { value.startsWith("mailto:", true) } ?: value
+            if (address.matches(EMAIL) && !address.contains("..")) return "mailto:$address"
+        }
+        val normalized = when {
+            value.startsWith("//") -> "https:$value"
+            value.startsWith("www.", true) -> "https://$value"
+            !value.contains("://") -> "https://$value"
+            else -> value
+        }
+        val uri = try { URI(normalized) } catch (_: Exception) { return null }
+        if (uri.scheme.equals("mailto", true) || uri.scheme.equals("javascript", true) || uri.scheme.equals("file", true)) return null
+        if (!uri.scheme.equals("https", true) && !uri.scheme.equals("http", true)) return null
+        if (uri.host.isNullOrBlank() || uri.userInfo != null || (uri.port != -1 && uri.port !in 1..65535)) return null
+        return uri.toASCIIString()
+    }
 
-            val comment = webUser.optString("comment").takeIf(String::isNotBlank)
-                ?: appUser.optString("comment").takeIf(String::isNotBlank)
-            for (key in PROFILE_LINK_FIELDS) {
-                val value = webProfile.optString(key).takeIf(String::isNotBlank) ?: continue
-                appProfile.put(key, value)
-            }
-            // Keep the public social-link map even when the Android model ignores unknown fields;
-            // current and future profile renderers can consume the same validated source data.
-            val social = webProfile.optJSONObject("social")
-            social?.let { appProfile.put("social", JSONObject(it.toString())) }
-            val restoredComment = appendSocialLinks(comment, webProfile, social)
-            if (restoredComment != null) appUser.put("comment", restoredComment)
-            app.toString()
-        } catch (_: Exception) { null }
+    private fun labelFor(value: String): String = when (value.lowercase()) {
+        "twitter", "x" -> "x"
+        "fanbox" -> "fanbox"
+        "homepage", "webpage", "website" -> "homepage"
+        "email", "mail" -> "email"
+        "pawoo", "tumblr", "booth", "skeb", "instagram", "youtube", "bluesky", "bsky", "twitch", "pixiv" ->
+            value.replaceFirstChar { it.uppercase() }
+        else -> value.take(24).ifBlank { "link" }
     }
 
     private const val MAX_BODY_CHARS = 2 * 1024 * 1024
-    private val PROFILE_LINK_FIELDS = listOf("webpage", "twitter_account", "twitter_url")
-
-    private fun appendSocialLinks(comment: String?, profile: JSONObject, social: JSONObject?): String? {
-        val text = comment.orEmpty().trim()
-        val links = LinkedHashSet<String>()
-        for (key in listOf("webpage", "twitter_url")) profile.optString(key).let(::safeWebUrl)?.let(links::add)
-        social?.keys()?.forEach { key ->
-            val item = social.opt(key)
-            val url = when (item) {
-                is String -> item
-                is JSONObject -> item.optString("url").ifBlank { item.optString("link") }
-                else -> ""
-            }
-            safeWebUrl(url)?.let(links::add)
-        }
-        val missing = links.filterNot { text.contains(it, ignoreCase = true) }
-        if (text.isEmpty() && missing.isEmpty()) return null
-        return if (missing.isEmpty()) text else (listOf(text).filter(String::isNotEmpty) + missing).joinToString("\n")
-    }
-
-    private fun safeWebUrl(value: String): String? = try {
-        val uri = URI(value.trim().let { if (it.startsWith("www.", true)) "https://$it" else it })
-        if (!uri.scheme.equals("https", true) && !uri.scheme.equals("http", true)) null
-        else if (uri.host.isNullOrBlank() || uri.userInfo != null) null
-        else uri.toASCIIString()
-    } catch (_: Exception) { null }
+    private const val MAX_BIO_CHARS = 16 * 1024
+    private const val MAX_URL_CHARS = 4096
+    private const val MAX_LINKS = 16
+    private val EMAIL = Regex("[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+")
 }

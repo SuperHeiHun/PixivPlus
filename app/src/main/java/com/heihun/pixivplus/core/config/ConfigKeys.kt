@@ -30,6 +30,7 @@ object ConfigKeys {
 
     val CAPTION_FIX = ConfigKey("caption_fix", true, { it.toString() }, { it.toBoolean() })
     val CAPTION_LINKS_ENABLED = ConfigKey("caption_links_enabled", true, { it.toString() }, { it.toBoolean() })
+    val AUTHOR_PROFILE_ENABLED = ConfigKey("author_profile_enabled", true, { it.toString() }, { it.toBoolean() })
     val CAPTION_COLLAPSE_ENABLED = ConfigKey("caption_collapse_enabled", false, { it.toString() }, { it.toBoolean() })
     val CAPTION_COLLAPSE_LINES = ConfigKey("caption_collapse_lines", CaptionPreviewLines.DEFAULT.toString(),
         CaptionPreviewLines::normalize, CaptionPreviewLines::normalize)

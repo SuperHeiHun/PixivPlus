@@ -75,6 +75,8 @@ internal object SettingsText {
     val CAPTION_FIX_HINT = Text("settings.caption_fix_hint")
     val CAPTION_LINKS = Text("settings.caption_links")
     val CAPTION_LINKS_HINT = Text("settings.caption_links_hint")
+    val AUTHOR_PROFILE = Text("settings.author_profile")
+    val AUTHOR_PROFILE_HINT = Text("settings.author_profile_hint")
     val CAPTION_COLLAPSE = Text("settings.caption_collapse")
     val CAPTION_COLLAPSE_HINT = Text("settings.caption_collapse_hint")
     val CAPTION_COLLAPSE_POSITION = Text("settings.caption_collapse_position")

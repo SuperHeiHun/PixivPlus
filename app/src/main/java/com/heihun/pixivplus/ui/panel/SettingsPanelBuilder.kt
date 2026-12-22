@@ -332,6 +332,12 @@ object SettingsPanelBuilder {
             S.CAPTION_LINKS_HINT(),
             configValue(ConfigKeys.CAPTION_LINKS_ENABLED)
         ) { checked -> putConfig(ConfigKeys.CAPTION_LINKS_ENABLED, checked) })
+        addRow(card, UiKit.switchRow(
+            activity,
+            S.AUTHOR_PROFILE(),
+            S.AUTHOR_PROFILE_HINT(),
+            configValue(ConfigKeys.AUTHOR_PROFILE_ENABLED)
+        ) { checked -> putConfig(ConfigKeys.AUTHOR_PROFILE_ENABLED, checked) })
         addRow(card, UiKit.switchRow(activity, S.EXTERNAL_LINK_CONFIRM(), S.EXTERNAL_LINK_CONFIRM_HINT(),
             configValue(ConfigKeys.EXTERNAL_LINK_CONFIRM_ENABLED)
         ) { checked -> putConfig(ConfigKeys.EXTERNAL_LINK_CONFIRM_ENABLED, checked) })

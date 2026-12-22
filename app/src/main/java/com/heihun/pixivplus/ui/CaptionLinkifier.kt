@@ -35,7 +35,8 @@ internal object CaptionLinkifier {
     }
 
     fun apply(textView: TextView, sourceHtml: String? = null, enabled: Boolean = true,
-              color: Int = textView.linkTextColors.defaultColor, underline: Boolean = true) {
+              color: Int = textView.linkTextColors.defaultColor, underline: Boolean = true,
+              canOpen: () -> Boolean = { true }) {
         val original = textView.text ?: return
         if (original.length > 128 * 1024) return
         val text = original.toString()
@@ -53,7 +54,7 @@ internal object CaptionLinkifier {
         fun add(link: CaptionLinks.Link) {
             if (link.start < 0 || link.end > result.length || link.end <= link.start) return
             if (CaptionLinks.excluding(listOf(link), occupied).isEmpty()) return
-            result.setSpan(ManagedSpan(link, color, underline), link.start, link.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            result.setSpan(ManagedSpan(link, color, underline, canOpen), link.start, link.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             occupied.add(CaptionLinks.Range(link.start, link.end))
             added++
         }
@@ -78,11 +79,14 @@ internal object CaptionLinkifier {
         if (htmlSource != null) sources[textView] = Source(WeakReference(textView.text), text, htmlSource)
     }
 
-    private class ManagedSpan(val link: CaptionLinks.Link, val color: Int, val underline: Boolean) : ClickableSpan() {
+    private class ManagedSpan(val link: CaptionLinks.Link, val color: Int, val underline: Boolean,
+                              val canOpen: () -> Boolean) : ClickableSpan() {
         override fun onClick(widget: View) {
-            if (!ConfigStoreRegistry.store.get(ConfigKeys.CAPTION_LINKS_ENABLED)) return
-            LinkNavigator.dispatch(widget.context, link)
+            if (!allowed()) return
+            LinkNavigator.dispatch(widget.context, link, isCurrent = { allowed() })
         }
+
+        private fun allowed(): Boolean = ConfigStoreRegistry.store.get(ConfigKeys.CAPTION_LINKS_ENABLED) && canOpen()
 
         override fun updateDrawState(ds: TextPaint) {
             ds.color = color
