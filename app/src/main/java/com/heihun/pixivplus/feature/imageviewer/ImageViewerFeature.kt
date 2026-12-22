@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.ImageButton
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.config.ConfigKeys
@@ -19,9 +20,10 @@ import java.util.WeakHashMap
 /** Verified against the 6.192.1 q17/q94 zoom controller and detail ugoira holder. */
 class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与动图", ConfigKeys.IMAGE_ZOOM_ENABLED) {
     private data class Zoom(val max: Float, val medium: Float)
-    private data class Binding(val model: WeakReference<Any>, var attempted: Boolean = false)
+    private data class Binding(val model: WeakReference<Any>, var attempted: Boolean = false, var ready: Boolean = false)
     private val zooms = WeakHashMap<Any, Zoom>()
     private val bindings = WeakHashMap<Any, Binding>()
+    private val watched = WeakHashMap<View, Boolean>()
     private var nativePreview: NativeUgoiraPreview? = null
     private val store get() = ConfigStoreRegistry.store
 
@@ -51,11 +53,14 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
         val holder = R.loadClass(host.classLoader,
             "jp.pxv.android.feature.illustviewer.detail.DetailUgoiraViewHolder") ?: return
         XposedBridge.hookAllMethods(holder, "bind", object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                val model = param.args.firstOrNull() ?: return
+                bindings[param.thisObject] = Binding(WeakReference(model))
+            }
             override fun afterHookedMethod(param: MethodHookParam) = safely {
                 if (param.hasThrowable()) return@safely
-                val model = param.args.firstOrNull() ?: return@safely
                 val instance = param.thisObject
-                bindings[instance] = Binding(WeakReference(model))
+                watchVisibility(instance)
                 val view = R.readField(instance, "ugoiraView") as? View ?: return@safely
                 view.setOnLongClickListener {
                     try {
@@ -78,24 +83,58 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
                 if (R.readField(param.thisObject, "a") != 1) return@safely
                 val instance = R.readField(param.thisObject, "c") ?: return@safely
                 val model = R.readField(param.thisObject, "b") ?: return@safely
+                bindings[instance]?.takeIf { it.model.get() === model }?.ready = true
                 val start = R.readField(instance, "startButton") as? ImageButton ?: return@safely
                 start.post { safely { autoLoad(instance, model, start) } }
-                if (!start.isAttachedToWindow) start.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                    override fun onViewAttachedToWindow(v: View) {
-                        v.removeOnAttachStateChangeListener(this)
-                        v.post { safely { autoLoad(instance, model, start) } }
-                    }
-                    override fun onViewDetachedFromWindow(v: View) = Unit
-                })
             }
         })
         ModuleLog.i(displayName, "6.192.1 zoom and ugoira hooks installed")
     }
 
+    private fun watchVisibility(holder: Any) {
+        val item = R.readField(holder, "itemView") as? View ?: return
+        if (watched.put(item, true) != null) return
+        val reference = WeakReference(holder)
+        var posted = false
+        val check = Runnable {
+            posted = false
+            safely {
+                val current = reference.get() ?: return@safely
+                val model = bindings[current]?.model?.get() ?: return@safely
+                val start = R.readField(current, "startButton") as? ImageButton ?: return@safely
+                autoLoad(current, model, start)
+            }
+        }
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            // Sliding a preloaded page does not necessarily rebind or reattach its holder.
+            if (!posted) { posted = true; item.post(check) }
+            true
+        }
+        var observer: ViewTreeObserver? = null
+        fun attach() {
+            observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
+            observer = item.viewTreeObserver.also { it.addOnPreDrawListener(listener) }
+            item.post(check)
+        }
+        item.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = attach()
+            override fun onViewDetachedFromWindow(v: View) {
+                observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
+                observer = null
+                item.removeCallbacks(check)
+                posted = false
+            }
+        })
+        if (item.isAttachedToWindow) attach()
+    }
+
     private fun autoLoad(holder: Any, model: Any, start: ImageButton) {
         val binding = bindings[holder] ?: return
-        if (binding.model.get() !== model || binding.attempted || !start.isShown || !start.isAttachedToWindow) return
+        if (binding.model.get() !== model || !binding.ready || binding.attempted || !start.isShown || !start.isAttachedToWindow) return
         if (!start.getGlobalVisibleRect(android.graphics.Rect())) return
+        val item = R.readField(holder, "itemView") as? View ?: return
+        val visible = android.graphics.Rect()
+        if (!item.getGlobalVisibleRect(visible) || !UgoiraPreviewPolicy.foreground(item.width, visible.width())) return
         val restricted = R.readField(holder, "illustDetailRestrictedView") as? View ?: return
         val progress = R.readField(holder, "progressBar") as? View ?: return
         if (restricted.visibility == View.VISIBLE || progress.visibility == View.VISIBLE) return
@@ -108,7 +147,7 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))) return
         binding.attempted = true
-        start.performClick() // Native restriction/event/download path, never an independent request.
+        if (!start.performClick()) binding.attempted = false // Native download path only.
     }
 
     private fun maximum(): Float = if (store.get(ConfigKeys.IMAGE_ZOOM_ENABLED))

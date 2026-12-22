@@ -38,8 +38,8 @@ internal class NativeUgoiraPreview(private val loader: ClassLoader, private val 
         val height = R.readField(entity, "height") as? Int ?: return false
         if (width <= 0 || height <= 0) return false
         // Copy with the host's data-class copy helper. Never mutate the detail page's entity.
-        val copy = entity.javaClass.declaredMethods.single { it.name == "a" && it.parameterCount == 4 }
-            .invoke(null, entity, null, false, 72)
+        val copy = checkNotNull(entity.javaClass.declaredMethods.single { it.name == "a" && it.parameterCount == 4 }
+            .invoke(null, entity, null, false, 72))
         val token = UUID.randomUUID().toString()
         val meta = Class.forName("jp.pxv.android.domain.commonentity.PixivMetaPageUrl", false, loader)
             .getConstructor(String::class.java).newInstance(UgoiraPreviewPolicy.url(id))
@@ -98,11 +98,13 @@ internal class NativeUgoiraPreview(private val loader: ClassLoader, private val 
                         R.findMethod(session.cache.javaClass, "b", Int::class.javaPrimitiveType!!, Long::class.javaPrimitiveType!!)
                             ?.apply { isAccessible = true }?.invoke(session.cache, index, session.id) as? Bitmap
                     }, { t -> ModuleLog.w("图片缩放与动图", "native animation preview failed", t); owner.finish() })
-                    val metrics = parent.resources.displayMetrics
-                    val target = Class.forName("q94", false, loader).constructors.single()
-                        .newInstance(image, page, zoom, metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat())
-                    target.javaClass.declaredMethods.single { it.name == "d" && it.parameterCount == 2 }
-                        .invoke(target, drawable, null)
+                    // Cached frames arrive synchronously during onMeasure, before dimensions exist.
+                    // q94.d divides by the then-zero matrix scale and produces infinite zoom limits.
+                    // q17's native onLayoutChange initializes FIT_CENTER once layout has finished.
+                    image.setImageDrawable(drawable)
+                    image.javaClass.getMethod("b", android.graphics.drawable.Drawable::class.java)
+                        .invoke(image, drawable)
+                    (R.readField(R.readField(page, "a"), "d") as? View)?.visibility = View.GONE
                     active[owner] = token
                     players[page] = drawable
                     page.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
