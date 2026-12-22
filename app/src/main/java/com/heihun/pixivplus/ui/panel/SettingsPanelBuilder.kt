@@ -391,18 +391,10 @@ object SettingsPanelBuilder {
             S.TRANSLATE(),
             S.TRANSLATE_HINT(),
             configValue(ConfigKeys.TRANSLATE_ENABLED),
-            actionLabel = S.TARGET_LABEL(translateTargetLabel()),
+            actionLabel = S.TARGET_LABEL(),
             onAction = { entry ->
-                val targets = com.heihun.pixivplus.core.translate.Translator.TARGETS
-                val selected = targets.indexOfFirst { it.code == configText(ConfigKeys.TRANSLATE_TARGET) }
-                ChoiceDialog.show(
-                    activity,
-                    S.TRANSLATE_TARGET(),
-                    targets.map { it.label },
-                    if (selected >= 0) selected else 0
-                ) { index ->
-                    putConfig(ConfigKeys.TRANSLATE_TARGET, targets[index].code)
-                    entry.text = S.TARGET_LABEL(targets[index].label)
+                TranslationSettingsDialog.show(activity) {
+                    entry.text = S.TARGET_LABEL()
                 }
             }
         ) { checked -> putConfig(ConfigKeys.TRANSLATE_ENABLED, checked) })
@@ -418,6 +410,37 @@ object SettingsPanelBuilder {
                 S.FEATURE_NOTE()
             )
         )
+    }
+
+    internal fun renderAiTranslationSettings(activity: Activity, container: LinearLayout, visible: Boolean) {
+        container.removeAllViews()
+        container.visibility = if (visible) View.VISIBLE else View.GONE
+        if (!visible) return
+        container.addView(UiKit.divider(activity, 16, 16))
+        container.addView(UiKit.inputRow(
+            activity,
+            S.TRANSLATE_AI_BASE_URL(),
+            configText(ConfigKeys.TRANSLATE_AI_BASE_URL),
+            S.TRANSLATE_AI_BASE_URL_HINT(),
+            singleLine = true
+        ) { value -> putConfig(ConfigKeys.TRANSLATE_AI_BASE_URL, value) })
+        container.addView(UiKit.divider(activity, 16, 16))
+        container.addView(UiKit.inputRow(
+            activity,
+            S.TRANSLATE_AI_MODEL(),
+            configText(ConfigKeys.TRANSLATE_AI_MODEL),
+            S.TRANSLATE_AI_MODEL_HINT(),
+            singleLine = true
+        ) { value -> putConfig(ConfigKeys.TRANSLATE_AI_MODEL, value) })
+        container.addView(UiKit.divider(activity, 16, 16))
+        container.addView(UiKit.inputRow(
+            activity,
+            S.TRANSLATE_AI_API_KEY(),
+            configText(ConfigKeys.TRANSLATE_AI_API_KEY),
+            S.TRANSLATE_AI_API_KEY_HINT(),
+            password = true,
+            singleLine = true
+        ) { value -> putConfig(ConfigKeys.TRANSLATE_AI_API_KEY, value) })
     }
 
     private fun buildIllustSavePage(activity: Activity, body: LinearLayout) {

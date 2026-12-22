@@ -91,9 +91,6 @@ class TranslationFeature : ConfigurableFeature(
     @Volatile
     private var currentActivity: Activity? = null
 
-    @Volatile
-    private var progressToast: Toast? = null
-
     private val hookedMethods = Collections.newSetFromMap(ConcurrentHashMap<Method, Boolean>())
 
     private val translating = AtomicBoolean(false)
@@ -441,13 +438,66 @@ class TranslationFeature : ConfigurableFeature(
      */
     private fun startNovelTranslation(activity: Activity, webView: WebView, blocks: List<NovelBlock>) {
         val task = TaskManager.begin(TaskKind.TRANSLATE, W.NOVEL_TRANSLATION(WorkContext.current?.title.orEmpty()))
-        showProgress(activity, W.TRANSLATING_NOVEL())
+        val progressDialog = UiKit.dialog(activity)
+        val progressRoot = UiKit.dialogSurface(activity)
+        val status = TextView(activity).apply {
+            text = W.TRANSLATING_NOVEL()
+            textSize = 16f
+            setTextColor(UiKit.colors(activity).onSurface)
+            setPadding(UiKit.dp(activity, 24), UiKit.dp(activity, 16), UiKit.dp(activity, 24), UiKit.dp(activity, 16))
+        }
+        val progress = android.widget.ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+        }
+        progressRoot.addView(UiKit.dialogHeader(activity, W.NOVEL_TRANSLATION(WorkContext.current?.title.orEmpty()), null) {
+            UiKit.dismissAnimated(progressDialog, progressRoot)
+        })
+        progressRoot.addView(status)
+        progressRoot.addView(progress, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, UiKit.dp(activity, 8)).apply {
+            marginStart = UiKit.dp(activity, 24)
+            marginEnd = UiKit.dp(activity, 24)
+            bottomMargin = UiKit.dp(activity, 16)
+        })
+        val actions = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        fun dismissProgress() = UiKit.dismissAnimated(progressDialog, progressRoot)
+        actions.addView(UiKit.buttonRow(activity, W.TRANSLATION_BACKGROUND()) { dismissProgress() })
+        actions.addView(UiKit.buttonRow(activity, C.CANCEL()) {
+            TaskManager.cancel(task.record.id)
+            dismissProgress()
+        })
+        progressRoot.addView(actions)
+        fun showFailure(message: String) {
+            if (activity.isFinishing || activity.isDestroyed) return
+            status.text = message
+            status.setTextIsSelectable(true)
+            status.setTextColor(UiKit.colors(activity).error)
+            progress.visibility = View.GONE
+            actions.removeAllViews()
+            actions.addView(UiKit.buttonRow(activity, C.CLOSE()) { dismissProgress() })
+            // Also surface failures after the user sent the task to the background.
+            if (!progressDialog.isShowing) progressDialog.show()
+        }
+        progressDialog.setCanceledOnTouchOutside(false)
+        progressDialog.setContentView(progressRoot)
+        progressDialog.show()
+        UiKit.applyDialogWidth(progressDialog, 0.92f, 520)
+        UiKit.animateDialogIn(progressRoot)
         executor.execute {
             val store = ConfigStoreRegistry.store
             val html = try {
                 task.execute {
                     val translated = NovelTranslation.translate(store, blocks) { done, total ->
-                        showProgress(activity, W.TRANSLATING_NOVEL_PROGRESS(done, total), done, total)
+                        val message = W.TRANSLATING_NOVEL_PROGRESS(done, total)
+                        TaskExecution.progress(message, done, total)
+                        runOnUi(activity) {
+                            if (progressDialog.isShowing && !activity.isDestroyed) {
+                                status.text = message
+                                progress.isIndeterminate = total <= 0
+                                progress.max = total.coerceAtLeast(1)
+                                progress.progress = done
+                            }
+                        }
                     }
                     NovelText.toHtml(translated)
                 }
@@ -455,25 +505,30 @@ class TranslationFeature : ConfigurableFeature(
                 ModuleLog.w(displayName, "novel translation failed", t)
                 runOnUi(activity) {
                     translating.set(false)
-                    toast(activity, if (t is TaskCancelledException) W.NOVEL_TRANSLATION_CANCELLED() else W.TRANSLATION_FAILED(t.message ?: t.javaClass.simpleName))
+                    if (t is TaskCancelledException) {
+                        if (progressDialog.isShowing) progressDialog.dismiss()
+                        toast(activity, W.NOVEL_TRANSLATION_CANCELLED())
+                    } else {
+                        showFailure(W.TRANSLATION_FAILED(t.message ?: t.javaClass.simpleName))
+                    }
                 }
                 return@execute
-            } finally {
-                hideProgress()
             }
             runOnUi(activity) {
                 translating.set(false)
+                if (task.token.isCancelled || activity.isFinishing || activity.isDestroyed || !webView.isAttachedToWindow) return@runOnUi
                 try {
                     webView.evaluateJavascript(NovelExtractor.applyTranslationScript(html)) { value ->
                         if (value?.trim('"') == "true") {
+                            if (progressDialog.isShowing) progressDialog.dismiss()
                             toast(activity, W.TRANSLATION_SHOWN())
                         } else {
-                            toast(activity, W.APPLY_TRANSLATION_FAILED_SHORT())
+                            showFailure(W.APPLY_TRANSLATION_FAILED_SHORT())
                         }
                     }
                 } catch (t: Throwable) {
                     ModuleLog.w(displayName, "apply translation failed", t)
-                    toast(activity, W.APPLY_TRANSLATION_FAILED(t.message ?: t.javaClass.simpleName))
+                    showFailure(W.APPLY_TRANSLATION_FAILED(t.message ?: t.javaClass.simpleName))
                 }
             }
         }
@@ -513,26 +568,6 @@ class TranslationFeature : ConfigurableFeature(
     // ------------------------------------------------------------------
     // 工具
     // ------------------------------------------------------------------
-
-    private fun showProgress(activity: Activity, message: String, done: Int = 0, total: Int = 0) {
-        TaskExecution.progress(message, done, total)
-        if (ConfigStoreRegistry.store.get(ConfigKeys.TASK_NOTIFICATIONS_ENABLED)) return
-        runOnUi(activity) {
-            try {
-                progressToast?.cancel()
-                progressToast = Toast.makeText(activity, message, Toast.LENGTH_LONG).also { it.show() }
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    private fun hideProgress() {
-        try {
-            progressToast?.cancel()
-        } catch (_: Throwable) {
-        }
-        progressToast = null
-    }
 
     private fun runOnUi(activity: Activity, block: () -> Unit) {
         try {

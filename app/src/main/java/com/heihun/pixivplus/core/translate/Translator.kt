@@ -85,9 +85,18 @@ object Translator {
         com.heihun.pixivplus.core.task.TaskExecution.check()
         if (text.isBlank()) return Result("", null)
         val target = targetOf(store)
-        val key = cacheKey(target.code, text)
+        val provider = TranslationProvider.normalize(store.get(ConfigKeys.TRANSLATE_PROVIDER))
+        val providerKey = if (provider == TranslationProvider.OPENAI_CHAT) {
+            "${store.get(ConfigKeys.TRANSLATE_AI_BASE_URL)}:${store.get(ConfigKeys.TRANSLATE_AI_MODEL)}"
+        } else provider
+        val key = cacheKey(providerKey, target.code, text)
         cache[key]?.let { return Result(it, null) }
-        val translated = requestChunk(store, target.code, text)
+        lastError = null
+        val translated = if (provider == TranslationProvider.OPENAI_CHAT) {
+            requestOpenAiChunk(store, target.code, text)
+        } else {
+            requestChunk(store, target.code, text)
+        }
         com.heihun.pixivplus.core.task.TaskExecution.check()
         return if (translated == null) {
             Result(null, lastError ?: W.TRANSLATION_REQUEST_FAILED())
@@ -136,6 +145,61 @@ object Translator {
 
         lastError = W.TRANSLATION_PROXY_HELP((errors + W.HOST_NETWORK_FAILED()).joinToString(" · "))
         return null
+    }
+
+    /** OpenAI Chat Completions-compatible request. AI errors are surfaced without Google fallback. */
+    private fun requestOpenAiChunk(store: ConfigStore, target: String, chunk: String): String? {
+        val baseUrl = store.get(ConfigKeys.TRANSLATE_AI_BASE_URL)
+        val model = TranslationProvider.normalizeModel(store.get(ConfigKeys.TRANSLATE_AI_MODEL))
+        val apiKey = TranslationProvider.normalizeApiKey(store.get(ConfigKeys.TRANSLATE_AI_API_KEY))
+        if (apiKey.isBlank()) {
+            lastError = W.TRANSLATION_AI_KEY_REQUIRED()
+            return null
+        }
+        if (OpenAiTranslationPolicy.normalizeBaseUrl(baseUrl).isBlank()) {
+            lastError = W.TRANSLATION_AI_BASE_URL_INVALID()
+            return null
+        }
+        com.heihun.pixivplus.core.task.TaskExecution.check()
+        return try {
+            val response = ProxyHttp.request(
+                store = store,
+                url = URL(OpenAiTranslationPolicy.endpoint(baseUrl)),
+                method = "POST",
+                headers = mapOf(
+                    "Authorization" to "Bearer $apiKey",
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json; charset=UTF-8"
+                ),
+                body = OpenAiTranslationPolicy.requestBody(model, target, chunk).toByteArray(Charsets.UTF_8),
+                maxBodyChars = 2 * 1024 * 1024,
+                connectTimeoutMs = 10000,
+                readTimeoutMs = 60000
+            )
+            com.heihun.pixivplus.core.task.TaskExecution.check()
+            if (response == null) {
+                val reason = ProxyHttp.lastFailureReason() ?: W.TRANSLATION_REQUEST_FAILED()
+                lastError = W.TRANSLATION_AI_FAILED(reason.take(240))
+                ModuleLog.w(TAG, "OpenAI-compatible translation request failed: $reason")
+                return null
+            }
+            if (response.code !in 200..299) {
+                val reason = OpenAiTranslationPolicy.errorMessage(response.body) ?: "HTTP ${response.code}"
+                lastError = W.TRANSLATION_AI_FAILED("HTTP ${response.code}: ${reason.take(200)}")
+                ModuleLog.w(TAG, "OpenAI-compatible translation returned HTTP ${response.code}")
+                return null
+            }
+            OpenAiTranslationPolicy.parseResponse(response.body) ?: run {
+                lastError = W.TRANSLATION_PARSE_FAILED()
+                ModuleLog.w(TAG, "OpenAI-compatible translation response could not be parsed")
+                null
+            }
+        } catch (t: Throwable) {
+            com.heihun.pixivplus.core.task.TaskExecution.check()
+            lastError = W.TRANSLATION_AI_FAILED(t.javaClass.simpleName)
+            ModuleLog.w(TAG, "OpenAI-compatible translation failed (${t.javaClass.simpleName})")
+            null
+        }
     }
 
     private fun requestChunkHost(target: String, formBody: String): String? {
@@ -240,6 +304,6 @@ object Translator {
         return result
     }
 
-    private fun cacheKey(target: String, text: String): String =
-        "$target:${text.length}:${text.hashCode()}"
+    private fun cacheKey(provider: String, target: String, text: String): String =
+        "$provider:$target:${text.length}:${text.hashCode()}"
 }

@@ -97,8 +97,24 @@ object ConfigKeys {
     val TASK_LIST_ENABLED = ConfigKey("task_list_enabled", true, { it.toString() }, { it.toBoolean() })
     val TASK_HISTORY_ENABLED = ConfigKey("task_history_enabled", true, { it.toString() }, { it.toBoolean() })
 
-    /** 简介与小说翻译总开关（使用 Google 翻译免费接口，走模块代理设置）。 */
+    /** 简介与小说翻译总开关。 */
     val TRANSLATE_ENABLED = ConfigKey("translate_enabled", false, { it.toString() }, { it.toBoolean() })
+
+    /** 翻译后端：google（默认）或 openai_chat（标准 Chat Completions 兼容接口）。 */
+    val TRANSLATE_PROVIDER = ConfigKey("translate_provider", "google",
+        com.heihun.pixivplus.core.translate.TranslationProvider::normalize,
+        com.heihun.pixivplus.core.translate.TranslationProvider::normalize)
+
+    val TRANSLATE_AI_BASE_URL = ConfigKey("translate_ai_base_url", "https://api.openai.com/v1",
+        { it },
+        com.heihun.pixivplus.core.translate.OpenAiTranslationPolicy::normalizeBaseUrl)
+    val TRANSLATE_AI_MODEL = ConfigKey("translate_ai_model", "gpt-4o-mini",
+        { it },
+        com.heihun.pixivplus.core.translate.TranslationProvider::normalizeModel)
+    /** API Key is local-only and must never be included in configuration backup files. */
+    val TRANSLATE_AI_API_KEY = ConfigKey("translate_ai_api_key", "",
+        { it },
+        com.heihun.pixivplus.core.translate.TranslationProvider::normalizeApiKey)
 
     /** 翻译目标语言代码，如 zh-CN / zh-TW / en / ja / ko。 */
     val TRANSLATE_TARGET = ConfigKey("translate_target", "zh-CN", { it }, { it })
@@ -144,7 +160,8 @@ object ConfigKeys {
         LOG_SAVE_FOLDER_URI.name,
         NOVEL_SAVE_FOLDER_URI.name,
         ILLUST_SAVE_FOLDER_URI.name,
-        BACKUP_PASSWORD.name
+        BACKUP_PASSWORD.name,
+        TRANSLATE_AI_API_KEY.name
     )
 
     val FILTER_KEYWORDS = ConfigKey("filter_keywords", "", { it }, { it })
