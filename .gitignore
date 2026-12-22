@@ -13,6 +13,11 @@ captures/
 *.aab
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.bks
+*.pem
+*.key
 # decompiled host APK (jadx output)
 pixiv_6.192.1/
 pixiv_6.192.1.apk
@@ -23,3 +28,5 @@ logs/
 *.log
 # local helper scripts (kept out of the public repository)
 scripts/
+
+

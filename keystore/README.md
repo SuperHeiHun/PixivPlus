@@ -1,56 +1,41 @@
-# PixivPlus 固定公开签名密钥
+# 私有 Release 签名
 
-本目录的密钥按项目维护者要求公开，**包含私钥，口令也公开**。这是用于固定签名身份的公开开发密钥，不是保密的生产签名密钥。任何人都能使用它签署 APK，签名不能作为官方来源的可靠证明；请只从可信发布渠道获取 APK。
+Release 仅接受私有密钥，不再提供仓库公开签名或 Debug 签名回退。Debug 使用 Android 默认调试签名，不需要 Release Secrets。
 
-## 文件与参数
+## GitHub Actions Secrets
 
-| 项目 | 值 |
+在仓库 Settings → Secrets and variables → Actions 中配置以下 Repository secrets：
+
+| Secret | 内容 |
 | --- | --- |
-| BKS 密钥库 | `keystore/pixivplus-public.bks` |
-| Android/Gradle 使用的 PKCS12 副本 | `keystore/pixivplus-public.p12` |
-| 公钥证书（不含私钥） | `keystore/pixivplus-public.pem` |
-| 密钥别名 | `pixivplus-public` |
-| 密钥库口令 | `pixivplus-public` |
-| 私钥口令 | `pixivplus-public` |
-| 私钥算法 | RSA 3072 位 |
-| 证书签名算法 | SHA256withRSA |
-| 证书有效期 | 2026-12-13 至 2126-11-19 |
-| BKS 提供程序 | Bouncy Castle `bcprov-jdk18on:1.80` |
+| `KEYSTORE_BASE64` | 私有 JKS 或 PKCS12 密钥库文件的完整 Base64 内容 |
+| `KEYSTORE_PASSWORD` | 密钥库口令 |
+| `KEY_ALIAS` | 私钥别名 |
+| `KEY_PASSWORD` | 私钥口令，PKCS12 通常与密钥库口令相同 |
 
-BKS 与 PKCS12 文件包含同一私钥和同一证书，切换容器格式不会改变 APK 的签名身份。BKS 需要额外注册 Bouncy Castle；普通 JDK/Android Gradle Plugin 构建优先使用 PKCS12 副本，无需为构建增加 BKS 提供程序。
+请在可信本机生成并离线备份新的私有密钥库。不要复用已公开的旧密钥，也不要将密钥库、口令或 Base64 内容提交到 Git、日志、Issue 或聊天中。Base64 只是编码，不是加密。
 
-证书 SHA-256：
-
-```text
-12bf25e615af3eb821f2599012c6a9b444c9d744777df014a890e8a00d3dfd5d
-```
-
-密钥库文件 SHA-256（不是 APK 签名证书指纹；PEM 文本的换行符可能由 Git 转换，因此以证书指纹校验 PEM）：
-
-```text
-58f17b7406585ef0da9be6cbb1cf2a2de494a4735f216855f3535c38d1785efa  pixivplus-public.bks
-be2b2e4478efcf1a187728dbd8077a86d01b3fb9ce205d93776e6bcf63ed4164  pixivplus-public.p12
-```
-
-## 使用现有 Gradle 签名入口
-
-当前 `app/build.gradle.kts` 已支持环境变量形式的签名材料。PowerShell 示例（在仓库根目录执行）：
+Windows PowerShell 可将已有私有密钥库编码后直接复制到剪贴板：
 
 ```powershell
-$env:PLP_KEYSTORE_PATH = (Resolve-Path 'keystore/pixivplus-public.p12').Path
-$env:PLP_STORE_PASSWORD = 'pixivplus-public'
-$env:PLP_KEY_ALIAS = 'pixivplus-public'
-$env:PLP_KEY_PASSWORD = 'pixivplus-public'
-./gradlew.bat --no-daemon assembleRelease *> build-public-signing-release.log
-if ($LASTEXITCODE -ne 0) { throw 'Release 构建失败，请查看日志' }
+[Convert]::ToBase64String([IO.File]::ReadAllBytes('C:/secure/pixivplus-release.p12')) | Set-Clipboard
 ```
 
-从 1.1.1 起，Gradle Release 默认使用本目录的 PKCS12 密钥；CI 未配置签名 Secrets 时也使用同一密钥并校验证书指纹，不再回退到临时 debug 签名。以上环境变量可覆盖默认配置，CI 签名 Secrets 仍优先使用。Debug 构建继续使用调试签名。旧标签及旧 Release 附件不变。
+Linux 可将 Base64 写入仓库以外的临时文件，再将内容保存到 Secret；完成后自行清理临时文件：
 
-## 升级限制与保留要求
+```bash
+umask 077
+base64 -w 0 /secure/pixivplus-release.p12 > /secure/keystore-base64.txt
+```
 
-- 该密钥是新生成的，与已发布 1.0.9、1.1.0 的 CI 签名均不同，不能直接覆盖这些旧签名版本，也不能恢复旧私钥。
-- 只有后续始终使用同一密钥签名的 APK，才具备签名连续性；仍需满足 Android 的版本及其他安装条件。
-- 不要为了迁移签名直接卸载旧版：先备份并确认恢复方式，再决定迁移方案。
-- 不要重新生成或覆盖这套密钥；重新生成即使使用相同别名、口令和证书名称，也会产生不同签名身份。
-- 已发布标签和附件保持不变；采用新密钥后的发布策略需另行决定。
+CI 会先检查全部 Secrets，再将密钥库恢复至 `RUNNER_TEMP`，权限仅限当前用户。口令直接通过构建步骤的环境变量传入，不写入步骤输出或构建产物。构建后使用 `apksigner` 检查 APK，并比对密钥库证书指纹；无论成功失败，清理步骤均会尝试删除临时密钥库和证书。不会将密钥上传为 artifact。
+
+## 本地 Release 环境变量
+
+本地显式配置 `PLP_KEYSTORE_PATH`（绝对路径推荐）、`PLP_STORE_PASSWORD`、`PLP_KEY_ALIAS`、`PLP_KEY_PASSWORD`。本地 Gradle 读取文件路径，不直接接收 Base64；Base64 解码由 CI 完成。不要将口令写入受版本控制的 Gradle 配置或脚本。缺少任一配置或密钥文件不存在时，Release 任务明确失败；普通 Debug 任务不受影响。
+
+## 换签与历史密钥
+
+旧公开密钥已从当前版本删除，但仍可能存在于 Git 历史、旧标签、分叉和下载副本中，必须视为已泄露。本次不改写 Git 历史。
+
+新的私有签名与旧公开签名不同，正常 Android 签名校验通常不允许直接覆盖旧签名版本。请提前备份并制定迁移方案；不能保证跨签名覆盖升级，也不要把关闭系统签名校验作为分发要求。后续 Release 应持续使用同一套新的私有密钥，并妥善备份。

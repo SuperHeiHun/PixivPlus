@@ -36,46 +36,47 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Restore signing keystore
-        id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          mkdir -p keystore
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d > keystore/plp-release.jks
-            echo "path=keystore/plp-release.jks" >> "$GITHUB_OUTPUT"
-            echo "store_password=$KEYSTORE_PASSWORD" >> "$GITHUB_OUTPUT"
-            echo "key_alias=$KEY_ALIAS" >> "$GITHUB_OUTPUT"
-            echo "key_password=$KEY_PASSWORD" >> "$GITHUB_OUTPUT"
-            echo "signing material restored"
-          else
-            echo "path=$GITHUB_WORKSPACE/keystore/pixivplus-public.p12" >> "$GITHUB_OUTPUT"
-            echo "store_password=pixivplus-public" >> "$GITHUB_OUTPUT"
-            echo "key_alias=pixivplus-public" >> "$GITHUB_OUTPUT"
-            echo "key_password=pixivplus-public" >> "$GITHUB_OUTPUT"
-            echo "using the fixed public development key"
-          fi
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required signing secret: $name"
+              exit 1
+            fi
+          done
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/plp-release.keystore"
+          test -s "$RUNNER_TEMP/plp-release.keystore"
 
       - name: Build release APK
         env:
-          PLP_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
-          PLP_STORE_PASSWORD: ${{ steps.keystore.outputs.store_password }}
-          PLP_KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
-          PLP_KEY_PASSWORD: ${{ steps.keystore.outputs.key_password }}
+          PLP_KEYSTORE_PATH: ${{ runner.temp }}/plp-release.keystore
+          PLP_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          PLP_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          PLP_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleRelease
 
       - name: Verify release signing
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          PLP_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          PLP_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
+          set -euo pipefail
           apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           "$apksigner" verify --verbose --print-certs app/build-out/outputs/apk/release/app-release.apk | tee signing-report.txt
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            grep -Fqi '12bf25e615af3eb821f2599012c6a9b444c9d744777df014a890e8a00d3dfd5d' signing-report.txt
-          fi
+          keytool -exportcert -keystore "$RUNNER_TEMP/plp-release.keystore" \
+            -alias "$PLP_KEY_ALIAS" -storepass:env PLP_STORE_PASSWORD -file "$RUNNER_TEMP/plp-release-cert.der"
+          expected=$(sha256sum "$RUNNER_TEMP/plp-release-cert.der" | cut -d ' ' -f 1)
+          grep -Fqi "Signer #1 certificate SHA-256 digest: $expected" signing-report.txt
+
+      - name: Clean up signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/plp-release.keystore" "$RUNNER_TEMP/plp-release-cert.der"
 
       - name: Rename APK with app name
         run: |

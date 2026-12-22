@@ -12,12 +12,20 @@ plugins {
 // The default app/build directory is held by a stale handle on this machine; use a dedicated output root.
 layout.buildDirectory.set(layout.projectDirectory.dir(providers.gradleProperty("plp.buildDirectory").getOrElse("build-out")))
 
-// 固定公开开发签名；显式环境变量可覆盖，私钥不作为官方来源证明。
-val customKeystorePath = providers.environmentVariable("PLP_KEYSTORE_PATH").orNull?.takeIf { it.isNotBlank() }
-val keystorePath = customKeystorePath ?: rootProject.file("keystore/pixivplus-public.p12").absolutePath
-val keystoreStorePassword = if (customKeystorePath == null) "pixivplus-public" else providers.environmentVariable("PLP_STORE_PASSWORD").orNull
-val keystoreKeyAlias = if (customKeystorePath == null) "pixivplus-public" else providers.environmentVariable("PLP_KEY_ALIAS").orNull
-val keystoreKeyPassword = if (customKeystorePath == null) "pixivplus-public" else providers.environmentVariable("PLP_KEY_PASSWORD").orNull
+// Release signing is private and explicit. Debug builds need no release credentials.
+val signingEnvironment = listOf("PLP_KEYSTORE_PATH", "PLP_STORE_PASSWORD", "PLP_KEY_ALIAS", "PLP_KEY_PASSWORD")
+    .associateWith { providers.environmentVariable(it).orNull?.takeIf(String::isNotBlank) }
+val signingConfigured = signingEnvironment.values.all { it != null }
+val privateKeystore = signingEnvironment["PLP_KEYSTORE_PATH"]?.let { rootProject.file(it) }
+
+gradle.taskGraph.whenReady {
+    if (allTasks.any { it.project == project && it.name.contains("Release") }) {
+        check(signingConfigured) {
+            "Private Release signing requires: " + signingEnvironment.filterValues { it == null }.keys.joinToString()
+        }
+        check(privateKeystore?.isFile == true) { "Private Release keystore file does not exist" }
+    }
+}
 
 // Source identity stays stable for unchanged inputs; BUILD_DATE separately records this build's time.
 // Include paths and lengths so renames/deletions and assets/config changes affect the identity.
@@ -65,10 +73,12 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = file(keystorePath)
-            storePassword = keystoreStorePassword
-            keyAlias = keystoreKeyAlias
-            keyPassword = keystoreKeyPassword
+            if (signingConfigured) {
+                storeFile = privateKeystore
+                storePassword = signingEnvironment["PLP_STORE_PASSWORD"]
+                keyAlias = signingEnvironment["PLP_KEY_ALIAS"]
+                keyPassword = signingEnvironment["PLP_KEY_PASSWORD"]
+            }
         }
     }
 
