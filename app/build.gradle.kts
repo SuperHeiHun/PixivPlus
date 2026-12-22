@@ -56,8 +56,8 @@ android {
         applicationId = "com.heihun.pixivplus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "1.1.3"
+        versionCode = 15
+        versionName = "1.1.4"
 
         buildConfigField("String", "BUILD_FINGERPRINT", "\"${sourceFingerprint.get()}\"")
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")

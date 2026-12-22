@@ -9,7 +9,7 @@ Telegram 频道：<https://t.me/HeiHun_Sub>
 | 项目 | 要求 |
 | --- | --- |
 | Pixiv Android | 6.192.1（versionCode 67458） |
-| 模块版本 | 1.1.3（14） |
+| 模块版本 | 1.1.4（15） |
 | Android | 8.0（API 26）及以上 |
 | 框架 | LSPosed / Xposed，启用模块并勾选作用域「Pixiv」 |
 
