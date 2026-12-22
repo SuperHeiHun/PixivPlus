@@ -31,6 +31,13 @@ object ConfigKeys {
     val CAPTION_FIX = ConfigKey("caption_fix", true, { it.toString() }, { it.toBoolean() })
     val CAPTION_LINKS_ENABLED = ConfigKey("caption_links_enabled", true, { it.toString() }, { it.toBoolean() })
     val AUTHOR_PROFILE_ENABLED = ConfigKey("author_profile_enabled", true, { it.toString() }, { it.toBoolean() })
+    val IMAGE_ZOOM_ENABLED = ConfigKey("image_zoom_enabled", false, { it.toString() }, { it.toBoolean() })
+    val IMAGE_ZOOM_MAX = ConfigKey("image_zoom_max", "5.0", { it },
+        com.heihun.pixivplus.feature.imageviewer.ImageViewerPolicy::normalize)
+    val UGOIRA_ZOOM_ENABLED = ConfigKey("ugoira_zoom_enabled", true, { it.toString() }, { it.toBoolean() })
+    val UGOIRA_AUTO_ENABLED = ConfigKey("ugoira_auto_enabled", false, { it.toString() }, { it.toBoolean() })
+    val UGOIRA_AUTO_WIFI = ConfigKey("ugoira_auto_wifi", false, { it.toString() }, { it.toBoolean() })
+    val UGOIRA_AUTO_MOBILE = ConfigKey("ugoira_auto_mobile", false, { it.toString() }, { it.toBoolean() })
     val CAPTION_COLLAPSE_ENABLED = ConfigKey("caption_collapse_enabled", false, { it.toString() }, { it.toBoolean() })
     val CAPTION_COLLAPSE_LINES = ConfigKey("caption_collapse_lines", CaptionPreviewLines.DEFAULT.toString(),
         CaptionPreviewLines::normalize, CaptionPreviewLines::normalize)

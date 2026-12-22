@@ -40,6 +40,7 @@ object FeatureRegistry {
         features.add(com.heihun.pixivplus.feature.badge.IllustBadgeFeature())
         features.add(com.heihun.pixivplus.feature.copyid.CopyIdFeature())
         features.add(com.heihun.pixivplus.feature.authorprofile.AuthorProfileLinksFeature())
+        features.add(com.heihun.pixivplus.feature.imageviewer.ImageViewerFeature())
 
         for (feature in features) {
             try {
@@ -58,6 +59,12 @@ object FeatureRegistry {
         watchedKeys.add(ConfigKeys.CAPTION_FIX)
         watchedKeys.add(ConfigKeys.CAPTION_LINKS_ENABLED)
         watchedKeys.add(ConfigKeys.AUTHOR_PROFILE_ENABLED)
+        watchedKeys.add(ConfigKeys.IMAGE_ZOOM_ENABLED)
+        watchedKeys.add(ConfigKeys.IMAGE_ZOOM_MAX)
+        watchedKeys.add(ConfigKeys.UGOIRA_ZOOM_ENABLED)
+        watchedKeys.add(ConfigKeys.UGOIRA_AUTO_ENABLED)
+        watchedKeys.add(ConfigKeys.UGOIRA_AUTO_WIFI)
+        watchedKeys.add(ConfigKeys.UGOIRA_AUTO_MOBILE)
         watchedKeys.add(ConfigKeys.CAPTION_COLLAPSE_ENABLED)
         watchedKeys.add(ConfigKeys.CAPTION_COLLAPSE_POSITION)
         watchedKeys.add(ConfigKeys.CAPTION_COLLAPSE_LINES)

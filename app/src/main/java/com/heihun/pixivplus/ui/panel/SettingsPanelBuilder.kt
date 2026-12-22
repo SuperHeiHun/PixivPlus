@@ -338,6 +338,19 @@ object SettingsPanelBuilder {
             S.AUTHOR_PROFILE_HINT(),
             configValue(ConfigKeys.AUTHOR_PROFILE_ENABLED)
         ) { checked -> putConfig(ConfigKeys.AUTHOR_PROFILE_ENABLED, checked) })
+        addRow(card, UiKit.switchRow(activity,
+            S.IMAGE_ZOOM(), S.IMAGE_ZOOM_HINT(), configValue(ConfigKeys.IMAGE_ZOOM_ENABLED),
+            actionLabel = S.IMAGE_ZOOM_MAX() + " ›",
+            onAction = { ImageViewerSettingsDialog.showZoom(activity) }
+        ) { checked -> putConfig(ConfigKeys.IMAGE_ZOOM_ENABLED, checked) })
+        addRow(card, UiKit.switchRow(activity,
+            S.UGOIRA_ZOOM(), S.UGOIRA_ZOOM_HINT(), configValue(ConfigKeys.UGOIRA_ZOOM_ENABLED)
+        ) { checked -> putConfig(ConfigKeys.UGOIRA_ZOOM_ENABLED, checked) })
+        addRow(card, UiKit.switchRow(activity,
+            S.UGOIRA_AUTO(), S.UGOIRA_AUTO_HINT(), configValue(ConfigKeys.UGOIRA_AUTO_ENABLED),
+            actionLabel = S.UGOIRA_NETWORK() + " ›",
+            onAction = { ImageViewerSettingsDialog.showNetwork(activity) }
+        ) { checked -> putConfig(ConfigKeys.UGOIRA_AUTO_ENABLED, checked) })
         addRow(card, UiKit.switchRow(activity, S.EXTERNAL_LINK_CONFIRM(), S.EXTERNAL_LINK_CONFIRM_HINT(),
             configValue(ConfigKeys.EXTERNAL_LINK_CONFIRM_ENABLED)
         ) { checked -> putConfig(ConfigKeys.EXTERNAL_LINK_CONFIRM_ENABLED, checked) })
