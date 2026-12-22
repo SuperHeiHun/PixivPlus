@@ -25,4 +25,6 @@ object ForegroundActivityTracker {
     }
 
     fun isResumed(activity: Activity) = resumed.get() === activity && !activity.isFinishing && !activity.isDestroyed
+
+    fun resumedActivity(): Activity? = resumed.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
 }

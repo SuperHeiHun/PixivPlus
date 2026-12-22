@@ -26,6 +26,8 @@ object ApiHooks {
     private val hostClientRef = java.util.concurrent.atomic.AtomicReference<Any?>(null)
     private val searchCalls = WeakHashMap<Any, SearchCallContext>()
     private val searchBodies = WeakHashMap<Any, SearchCallContext>()
+    private val authorProfileCalls = WeakHashMap<Any, Long>()
+    private val authorProfileBodies = WeakHashMap<Any, Long>()
     private val supplementalBodyRead = ThreadLocal<Boolean>()
     private val searchContextInstalled = AtomicBoolean(false)
 
@@ -90,25 +92,43 @@ object ApiHooks {
                     val url = ReflectUtil.invoke(request, ReflectUtil.findMethod(request.javaClass, "url"))?.toString() ?: return
                     if (SearchRequestPolicy.isSearchUrl(url))
                         param.setObjectExtra(SEARCH_CONTEXT_EXTRA, SearchCallContext(param.thisObject, request, url))
+                    AuthorProfilePayload.authorId(
+                        ReflectUtil.invoke(request, ReflectUtil.findMethod(request.javaClass, "method")) as? String ?: return,
+                        url
+                    )?.let { param.setObjectExtra(AUTHOR_PROFILE_CONTEXT_EXTRA, it) }
                 }
 
                 override fun afterHookedMethod(param: MethodHookParam) {
-                    val context = param.getObjectExtra(SEARCH_CONTEXT_EXTRA) as? SearchCallContext ?: return
+                    val context = param.getObjectExtra(SEARCH_CONTEXT_EXTRA) as? SearchCallContext
+                    val authorId = param.getObjectExtra(AUTHOR_PROFILE_CONTEXT_EXTRA) as? Long
+                    if (context == null && authorId == null) return
                     val call = param.result ?: return
-                    synchronized(searchCalls) { searchCalls[call] = context }
+                    if (context != null) synchronized(searchCalls) { searchCalls[call] = context }
+                    authorId?.let {
+                        synchronized(authorProfileCalls) { authorProfileCalls[call] = authorId }
+                    }
                 }
             })
             XposedBridge.hookMethod(response, object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
-                    val context = synchronized(searchCalls) { searchCalls[param.thisObject] } ?: return
-                    param.setObjectExtra(SEARCH_CONTEXT_EXTRA, context)
+                    synchronized(searchCalls) { searchCalls[param.thisObject] }?.let {
+                        param.setObjectExtra(SEARCH_CONTEXT_EXTRA, it)
+                    }
+                    synchronized(authorProfileCalls) { authorProfileCalls[param.thisObject] }?.let {
+                        param.setObjectExtra(AUTHOR_PROFILE_CONTEXT_EXTRA, it)
+                    }
                 }
 
                 override fun afterHookedMethod(param: MethodHookParam) {
-                    val context = param.getObjectExtra(SEARCH_CONTEXT_EXTRA) as? SearchCallContext ?: return
+                    val context = param.getObjectExtra(SEARCH_CONTEXT_EXTRA) as? SearchCallContext
+                    val authorId = param.getObjectExtra(AUTHOR_PROFILE_CONTEXT_EXTRA) as? Long
+                    if (context == null && authorId == null) return
                     val result = param.result ?: return
                     val body = ReflectUtil.invoke(result, ReflectUtil.findMethod(result.javaClass, "body")) ?: return
-                    synchronized(searchBodies) { searchBodies[body] = context }
+                    if (context != null) synchronized(searchBodies) { searchBodies[body] = context }
+                    authorId?.let {
+                        synchronized(authorProfileBodies) { authorProfileBodies[body] = authorId }
+                    }
                 }
             })
             ModuleLog.i("ApiHooks", "search response context hooks installed")
@@ -261,7 +281,27 @@ object ApiHooks {
                 fetchSearchPage(context, nextUrl)
             }
         } else text
-        return PayloadProcessor.process(prepared, previewAuthor, isSearchResponse = context != null)
+        val authorId = authorProfileId(body)
+        val withAuthorProfile = if (authorId != null) {
+            AuthorProfileFix.restore(prepared, authorId)
+        } else prepared
+        return PayloadProcessor.process(withAuthorProfile, previewAuthor, isSearchResponse = context != null)
+    }
+
+    private fun authorProfileId(body: Any, depth: Int = 0,
+                                seen: MutableSet<Any> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())): Long? {
+        if (!seen.add(body) || depth > 3) return null
+        synchronized(authorProfileBodies) { authorProfileBodies[body] }?.let { return it }
+        var type: Class<*>? = body.javaClass
+        while (type != null && type != Any::class.java) {
+            for (field in type.declaredFields) {
+                if (java.lang.reflect.Modifier.isStatic(field.modifiers) || field.type.name != RESPONSE_BODY_CLASS) continue
+                val child = try { field.isAccessible = true; field.get(body) } catch (_: Throwable) { null } ?: continue
+                authorProfileId(child, depth + 1, seen)?.let { return it }
+            }
+            type = type.superclass
+        }
+        return null
     }
 
     private fun searchContext(body: Any, depth: Int = 0, seen: MutableSet<Any> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())): SearchCallContext? {
@@ -278,6 +318,8 @@ object ApiHooks {
         }
         return null
     }
+
+    private const val AUTHOR_PROFILE_CONTEXT_EXTRA = "pixivplus_author_profile_id"
 
     private fun fetchSearchPage(context: SearchCallContext, url: String): String? {
         if (!SearchRequestPolicy.isSafeContinuation(context.url, url)) return null
