@@ -15,6 +15,8 @@ internal class UgoiraFrameDrawable(
     private val width: Int,
     private val height: Int,
     private val delays: List<Long>,
+    initialFrame: Int,
+    private val advanced: (Int) -> Unit,
     private val read: (Int) -> Bitmap?,
     private val failed: (Throwable) -> Unit,
 ) : Drawable() {
@@ -22,7 +24,7 @@ internal class UgoiraFrameDrawable(
     private val worker = Executors.newSingleThreadExecutor()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private var bitmap: Bitmap? = null
-    private var index = 0
+    private var index = UgoiraPreviewPolicy.frame(initialFrame, delays.size)
     private var generation = 0
     private var running = false
     private var closed = false
@@ -59,6 +61,7 @@ internal class UgoiraFrameDrawable(
                     bitmap = decoded
                     invalidateSelf()
                     index = (frame + 1) % delays.size
+                    advanced(index)
                     main.postDelayed(next, delays[frame].coerceAtLeast(1L))
                 }
             } catch (t: Throwable) {

@@ -130,11 +130,11 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
 
     private fun autoLoad(holder: Any, model: Any, start: ImageButton) {
         val binding = bindings[holder] ?: return
-        if (binding.model.get() !== model || !binding.ready || binding.attempted || !start.isShown || !start.isAttachedToWindow) return
-        if (!start.getGlobalVisibleRect(android.graphics.Rect())) return
+        if (binding.model.get() !== model || !binding.ready || binding.attempted ||
+            start.visibility != View.VISIBLE || !start.isAttachedToWindow ||
+            start.windowVisibility != View.VISIBLE || !start.hasWindowFocus()) return
         val item = R.readField(holder, "itemView") as? View ?: return
-        val visible = android.graphics.Rect()
-        if (!item.getGlobalVisibleRect(visible) || !UgoiraPreviewPolicy.foreground(item.width, visible.width())) return
+        if (!isLoadTarget(item, model)) return
         val restricted = R.readField(holder, "illustDetailRestrictedView") as? View ?: return
         val progress = R.readField(holder, "progressBar") as? View ?: return
         if (restricted.visibility == View.VISIBLE || progress.visibility == View.VISIBLE) return
@@ -148,6 +148,31 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))) return
         binding.attempted = true
         if (!start.performClick()) binding.attempted = false // Native download path only.
+    }
+
+    private fun isLoadTarget(item: View, model: Any): Boolean {
+        var parent = item.parent
+        while (parent is View) {
+            if (parent.javaClass.name == "androidx.viewpager.widget.ViewPager") {
+                val pager = parent
+                val adapter = R.invoke(pager, R.findMethod(pager.javaClass, "getAdapter")) ?: return false
+                // a54.h is the host's actual artwork order; never instantiate extra Fragments.
+                val works = R.readField(adapter, "h") as? List<*> ?: return false
+                val current = R.invoke(pager, R.findMethod(pager.javaClass, "getCurrentItem")) as? Int ?: return false
+                val entity = R.readField(model, "c") ?: return false
+                val id = R.invoke(entity, R.findMethod(entity.javaClass, "getId")) as? Long ?: return false
+                if (id <= 0 || current !in works.indices) return false
+                return (maxOf(0, current - 1)..minOf(works.lastIndex, current + 1)).any { index ->
+                    val work = works[index] ?: return@any false
+                    UgoiraPreviewPolicy.loadTarget(current, index, works.size) &&
+                        R.invoke(work, R.findMethod(work.javaClass, "getId")) == id
+                }
+            }
+            parent = parent.parent
+        }
+        // Single-artwork details have no horizontal pager and retain the visible-page check.
+        val visible = android.graphics.Rect()
+        return item.getGlobalVisibleRect(visible) && UgoiraPreviewPolicy.foreground(item.width, visible.width())
     }
 
     private fun maximum(): Float = if (store.get(ConfigKeys.IMAGE_ZOOM_ENABLED))

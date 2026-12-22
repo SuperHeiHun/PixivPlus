@@ -18,13 +18,20 @@ import de.robv.android.xposed.XposedBridge
 import java.io.Serializable
 import java.util.UUID
 import java.util.WeakHashMap
+import java.lang.ref.WeakReference
 
 /** 6.192.1 FullScreenImageActivity/r94/s35/q17/q94, verified against local host sources. */
 internal class NativeUgoiraPreview(private val loader: ClassLoader, private val enabled: () -> Boolean) {
-    private data class Session(val id: Long, val cache: Any, val delays: List<Long>, val width: Int, val height: Int)
+    private data class Session(
+        val id: Long, val cache: Any, val delays: List<Long>, val width: Int, val height: Int,
+        val source: WeakReference<View>, val frames: List<*>, val wasPlaying: Boolean,
+        var nextFrame: Int,
+        var restored: Boolean = false,
+    )
     private val sessions = mutableMapOf<String, Session>()
     private val players = WeakHashMap<View, UgoiraFrameDrawable>()
     private val main = Handler(Looper.getMainLooper())
+    private val returning = mutableListOf<Session>()
 
     fun open(source: View, entity: Any): Boolean {
         val activity = activity(source.context) ?: return false
@@ -45,22 +52,44 @@ internal class NativeUgoiraPreview(private val loader: ClassLoader, private val 
             .getConstructor(String::class.java).newInstance(UgoiraPreviewPolicy.url(id))
         field(copy, "metaSinglePage", meta)
         field(copy, "pageCount", 1)
-        sessions[token] = Session(id, cache, delays, width, height)
+        if (sessions.values.any { it.source.get() === source }) return false
+        val lock = R.readField(source, "f") ?: return false
+        val session = synchronized(lock) {
+            val renderer = R.readField(source, "e") ?: return false
+            val state = R.readField(renderer, "a") as? Int ?: return false
+            val next = R.readField(source, "i") as? Int ?: return false
+            // State 4 is the host's explicit pause; lifecycle b(false) cannot resume it.
+            field(renderer, "a", 4)
+            Session(id, cache, delays, width, height, WeakReference(source), frames, state == 1,
+                UgoiraPreviewPolicy.frame(next, frames.size))
+        }
+        sessions[token] = session
         try {
             activity.startActivity(Intent().setClassName(activity, ACTIVITY)
                 .putExtra("KEY_ILLUST", copy as Serializable).putExtra("KEY_POSITION", 0).putExtra(TOKEN, token))
         } catch (t: Throwable) {
             sessions.remove(token)
+            restoreSource(session)
             throw t
         }
         // Also expires abandoned launches; a live activity retains its own session via its intent token.
-        main.postDelayed({ if (token !in active.values) sessions.remove(token) }, 60_000L)
+        main.postDelayed({ if (token !in active.values) sessions.remove(token)?.let(::restoreSource) }, 60_000L)
         return true
     }
 
     private val active = WeakHashMap<Activity, String>()
 
     fun hook() {
+        // Surface recreation replaces wba. Keep the new renderer paused until the one-shot return.
+        XposedBridge.hookAllMethods(Class.forName("wba", false, loader), "b", object : XC_MethodHook() {
+            override fun afterHookedMethod(param: MethodHookParam) {
+                if (param.args.firstOrNull() != true) return
+                val source = R.readField(param.thisObject, "f") ?: return
+                if ((sessions.values + returning).none { !it.restored && it.source.get() === source }) return
+                val lock = R.readField(source, "f") ?: return
+                synchronized(lock) { field(param.thisObject, "a", 4) }
+            }
+        })
         // The static-image save action cannot save a cached frame sequence. Keep saving on detail.
         XposedBridge.hookAllMethods(Class.forName(ACTIVITY, false, loader), "onCreateOptionsMenu", object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
@@ -94,7 +123,8 @@ internal class NativeUgoiraPreview(private val loader: ClassLoader, private val 
                     val zoomType = Class.forName("q17", false, loader)
                     val zoom = zoomType.constructors.single().newInstance(image)
                     field(zoom, "p", Class.forName("r63", false, loader).getConstructor(Int::class.javaPrimitiveType).newInstance(25))
-                    val drawable = UgoiraFrameDrawable(session.width, session.height, session.delays, { index ->
+                    val drawable = UgoiraFrameDrawable(session.width, session.height, session.delays,
+                        session.nextFrame, { session.nextFrame = it }, { index ->
                         R.findMethod(session.cache.javaClass, "b", Int::class.javaPrimitiveType!!, Long::class.javaPrimitiveType!!)
                             ?.apply { isAccessible = true }?.invoke(session.cache, index, session.id) as? Bitmap
                     }, { t -> ModuleLog.w("图片缩放与动图", "native animation preview failed", t); owner.finish() })
@@ -120,25 +150,66 @@ internal class NativeUgoiraPreview(private val loader: ClassLoader, private val 
                 }
             }
         })
-        for (method in listOf("onStart", "onStop", "onDestroy")) {
+        for (method in listOf("onStart", "onPause", "onStop", "onDestroy", "onResume")) {
             XposedBridge.hookAllMethods(Activity::class.java, method, object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val owner = param.thisObject as? Activity ?: return
+                    if (method == "onResume") {
+                        // Run after the detail Fragment's own resume callback, not before it.
+                        main.post {
+                            returning.removeAll { it.source.get() == null || it.restored }
+                            returning.toList().filter { it.source.get()?.let { view -> activity(view.context) } === owner }
+                                .forEach { restoreSource(it); returning.remove(it) }
+                        }
+                    }
                     if (owner.javaClass.name != ACTIVITY) return
                     players.entries.toList().filter { activity(it.key.context) === owner }.forEach { (_, player) ->
                         when (method) {
-                            "onStart" -> if (enabled()) player.resume() else owner.finish()
-                            "onStop" -> player.pause()
-                            else -> player.close()
+                            "onStart", "onResume" -> if (enabled()) player.resume() else owner.finish()
+                            "onPause", "onStop" -> player.pause()
+                            "onDestroy" -> player.close()
                         }
                     }
                     if (method == "onDestroy") {
                         val token = active.remove(owner) ?: owner.intent.getStringExtra(TOKEN)
-                        if (!owner.isChangingConfigurations) sessions.remove(token)
+                        if (!owner.isChangingConfigurations) sessions.remove(token)?.let { session ->
+                            queueReturn(session)
+                        }
+                    } else if (method == "onPause" && owner.isFinishing) {
+                        sessions[owner.intent.getStringExtra(TOKEN)]?.let { session ->
+                            queueReturn(session)
+                        }
                     }
                 }
             })
         }
+    }
+
+    private fun queueReturn(session: Session) {
+        if (session.restored || session in returning) return
+        returning.add(session)
+        // Source resume normally consumes this first. Bound abandoned/recycled sessions as well.
+        main.postDelayed({
+            if (returning.remove(session)) restoreSource(session)
+        }, 60_000L)
+    }
+
+    private fun restoreSource(session: Session) {
+        if (session.restored) return
+        session.restored = true
+        try {
+            val source = session.source.get() ?: return
+            val lock = R.readField(source, "f") ?: return
+            synchronized(lock) {
+                // A recycled holder must never receive another artwork's playback position.
+                if (R.readField(source, "g") != session.id || R.readField(source, "h") !== session.frames) return
+                field(source, "i", UgoiraPreviewPolicy.frame(session.nextFrame, session.frames.size))
+                val renderer = R.readField(source, "e") ?: return
+                field(renderer, "a", if (session.wasPlaying) {
+                    if (source.isShown) 1 else 2
+                } else 4)
+            }
+        } catch (t: Throwable) { ModuleLog.w("图片缩放与动图", "restoring animation position failed", t) }
     }
 
     fun onConfigChanged() {
