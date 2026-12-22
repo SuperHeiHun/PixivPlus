@@ -1,7 +1,5 @@
 package com.heihun.pixivplus.feature.imageviewer
 
-import android.app.Activity
-import android.app.Dialog
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -24,11 +22,14 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
     private data class Binding(val model: WeakReference<Any>, var attempted: Boolean = false)
     private val zooms = WeakHashMap<Any, Zoom>()
     private val bindings = WeakHashMap<Any, Binding>()
-    private val dialogs = WeakHashMap<Activity, Dialog>()
+    private var nativePreview: NativeUgoiraPreview? = null
     private val store get() = ConfigStoreRegistry.store
 
     override fun hook(host: Host) {
         if (host.versionName != "6.192.1") return
+        val nativePreview = NativeUgoiraPreview(host.classLoader) { store.get(ConfigKeys.UGOIRA_ZOOM_ENABLED) }
+        this.nativePreview = nativePreview
+        nativePreview.hook()
         val controller = R.loadClass(host.classLoader, "q17")
         if (controller != null) {
             XposedBridge.hookAllConstructors(controller, object : XC_MethodHook() {
@@ -62,7 +63,7 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
                         val entity = R.readField(current, "c")
                         val id = entity?.let { R.invoke(it, R.findMethod(it.javaClass, "getId")) }
                         if (!store.get(ConfigKeys.UGOIRA_ZOOM_ENABLED) || id != R.readField(view, "g")) false
-                        else UgoiraZoomDialog.show(view, maximum(), dialogs)
+                        else nativePreview.open(view, entity ?: return@setOnLongClickListener false)
                     } catch (t: Throwable) {
                         ModuleLog.w(displayName, "opening animation zoom failed", t)
                         false
@@ -86,11 +87,6 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
                     }
                     override fun onViewDetachedFromWindow(v: View) = Unit
                 })
-            }
-        })
-        XposedBridge.hookAllMethods(Activity::class.java, "onStop", object : XC_MethodHook() {
-            override fun beforeHookedMethod(param: MethodHookParam) {
-                dialogs.remove(param.thisObject as? Activity)?.dismiss()
             }
         })
         ModuleLog.i(displayName, "6.192.1 zoom and ugoira hooks installed")
@@ -144,16 +140,13 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
 
     override fun onConfigChanged(host: Host) {
         android.os.Handler(android.os.Looper.getMainLooper()).post {
+            nativePreview?.onConfigChanged()
             zooms.keys.toList().forEach { safely { applyZoom(it) } }
             bindings.entries.toList().forEach { (holder, binding) -> safely {
                 val model = binding.model.get() ?: return@safely
                 val start = R.readField(holder, "startButton") as? ImageButton ?: return@safely
                 autoLoad(holder, model, start)
             } }
-            if (!store.get(ConfigKeys.UGOIRA_ZOOM_ENABLED)) {
-                dialogs.values.toList().forEach { it.dismiss() }
-                dialogs.clear()
-            }
         }
     }
 
