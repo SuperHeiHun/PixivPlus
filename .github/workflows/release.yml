@@ -72,7 +72,13 @@ jobs:
           keytool -exportcert -keystore "$RUNNER_TEMP/plp-release.keystore" \
             -alias "$PLP_KEY_ALIAS" -storepass:env PLP_STORE_PASSWORD -file "$RUNNER_TEMP/plp-release-cert.der"
           expected=$(sha256sum "$RUNNER_TEMP/plp-release-cert.der" | cut -d ' ' -f 1)
-          grep -Fqi "Signer #1 certificate SHA-256 digest: $expected" signing-report.txt
+          # New build-tools report "V2 Signer:" instead of "Signer #1".
+          # Require exactly one recognized certificate digest and an exact match.
+          mapfile -t actual < <(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer:) certificate SHA-256 digest: ([[:xdigit:]]{64})$/\2/p' signing-report.txt | tr '[:upper:]' '[:lower:]')
+          if [ "${#actual[@]}" -ne 1 ] || [ "${actual[0]}" != "$expected" ]; then
+            echo "::error::Release signing certificate does not match the configured keystore"
+            exit 1
+          fi
 
       - name: Clean up signing material
         if: always()
@@ -93,8 +99,10 @@ jobs:
           if-no-files-found: error
 
       - name: Prepare release notes
+        env:
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}', inputs.version) }}
         run: |
-          notes="release-notes/${GITHUB_REF_NAME}.md"
+          notes="release-notes/${RELEASE_TAG}.md"
           if [ -f "$notes" ]; then
             cp "$notes" release-body.md
             echo "using $notes as release body"
