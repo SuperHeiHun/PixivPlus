@@ -6,7 +6,7 @@
     "settings.menu_order": "Custom overflow menu order",
     "settings.menu_order_hint": "Off by default. Reorder illustration, novel and author page menus separately. Disable to restore the default order.",
     "settings.menu_order_config": "Configure menu order",
-    "settings.menu_order_instructions": "Use move up/down to reorder; changes save automatically. All configurable items are listed here, but actual visibility still depends on host state and feature switches. Hidden items stay hidden. Toolbar share/bookmark buttons keep their positions.",
+    "settings.menu_order_instructions": "Long-press an item and drag up/down; release to save. Drag near the list edge to scroll automatically, or release outside the list to cancel. All configurable items are listed here, but actual visibility still depends on host state and feature switches. Hidden items stay hidden. Toolbar share/bookmark buttons keep their positions.",
     "settings.menu_order_reset": "Reset this page to default order",
     "settings.menu_order_up": "Move up",
     "settings.menu_order_down": "Move down",

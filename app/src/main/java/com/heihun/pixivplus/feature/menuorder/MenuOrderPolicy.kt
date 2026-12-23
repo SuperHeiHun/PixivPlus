@@ -7,10 +7,10 @@ internal object MenuOrderPolicy {
     fun complete(configured: String, defaults: List<String>): List<String> =
         (parse(configured).filter { it in defaults } + defaults).distinct()
 
-    fun move(items: List<String>, key: String, offset: Int): List<String> {
+    fun moveTo(items: List<String>, key: String, destination: Int): List<String> {
         val index = items.indexOf(key)
-        if (index < 0 || offset !in listOf(-1, 1) || index + offset !in items.indices) return items
-        return items.toMutableList().apply { add(index + offset, removeAt(index)) }
+        if (index < 0 || destination !in items.indices || index == destination) return items
+        return items.toMutableList().apply { add(destination, removeAt(index)) }
     }
 
     /** Reorder eligible slots only; action buttons and their toolbar priority stay unchanged. */

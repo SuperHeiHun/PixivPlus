@@ -12,14 +12,26 @@ class MenuOrderPolicyTest {
         assertEquals(listOf("c", "a", "b", "new"), MenuOrderPolicy.complete("c,a,old,c", listOf("a", "b", "c", "new")))
         assertEquals(listOf("a", "b"), MenuOrderPolicy.complete("", listOf("a", "b")))
     }
-    @Test fun `move handles first last missing and invalid offsets`() {
+    @Test fun `drag moves directly to final index and handles invalid destinations`() {
         val keys = listOf("a", "b", "c")
-        assertEquals(listOf("b", "a", "c"), MenuOrderPolicy.move(keys, "b", -1))
-        assertEquals(listOf("a", "c", "b"), MenuOrderPolicy.move(keys, "b", 1))
-        assertEquals(keys, MenuOrderPolicy.move(keys, "a", -1))
-        assertEquals(keys, MenuOrderPolicy.move(keys, "c", 1))
-        assertEquals(keys, MenuOrderPolicy.move(keys, "missing", 1))
-        assertEquals(keys, MenuOrderPolicy.move(keys, "a", 2))
+        assertEquals(listOf("b", "c", "a"), MenuOrderPolicy.moveTo(keys, "a", 2))
+        assertEquals(listOf("c", "a", "b"), MenuOrderPolicy.moveTo(keys, "c", 0))
+        assertEquals(listOf("a", "c", "b"), MenuOrderPolicy.moveTo(keys, "b", 2))
+        assertEquals(keys, MenuOrderPolicy.moveTo(keys, "a", -1))
+        assertEquals(keys, MenuOrderPolicy.moveTo(keys, "c", 3))
+        assertEquals(keys, MenuOrderPolicy.moveTo(keys, "missing", 1))
+        assertEquals(keys, MenuOrderPolicy.moveTo(keys, "b", 1))
+        assertEquals(emptyList<String>(), MenuOrderPolicy.moveTo(emptyList(), "a", 0))
+        assertEquals(listOf("a"), MenuOrderPolicy.moveTo(listOf("a"), "a", 0))
+    }
+    @Test fun `drag in either direction preserves keys and supports subsequent moves`() {
+        val keys = listOf("a", "b", "c", "d", "e")
+        for (from in keys.indices) for (to in keys.indices) {
+            val moved = MenuOrderPolicy.moveTo(keys, keys[from], to)
+            assertEquals(keys[from], moved[to])
+            assertEquals(keys.filter { it != keys[from] }, moved.filter { it != keys[from] })
+            assertEquals(keys, MenuOrderPolicy.moveTo(moved, keys[from], from))
+        }
     }
     private class Item(val key: String, val action: Boolean = false, val visible: Boolean = true)
     @Test fun `reorder retains identical items hidden flags and action slots`() {

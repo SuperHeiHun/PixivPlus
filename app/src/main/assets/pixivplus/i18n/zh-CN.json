@@ -6,7 +6,7 @@
     "settings.menu_order": "右上菜单自定义排序",
     "settings.menu_order_hint": "默认关闭。分别调整插画、小说和作者页右上菜单顺序，关闭后恢复默认顺序。",
     "settings.menu_order_config": "配置菜单顺序",
-    "settings.menu_order_instructions": "使用上移/下移按钮排序，修改自动保存。这里列出各页可配置项目，实际显示仍由宿主状态与功能开关决定；不会显示原本隐藏的项目。工具栏分享/书签按钮位置保持不变。",
+    "settings.menu_order_instructions": "长按菜单项后上下拖动，松手自动保存；拖至列表边缘可自动滚动，移出列表松手则取消。这里列出各页可配置项目，实际显示仍由宿主状态与功能开关决定；不会显示原本隐藏的项目。工具栏分享/书签按钮位置保持不变。",
     "settings.menu_order_reset": "恢复本页默认顺序",
     "settings.menu_order_up": "上移",
     "settings.menu_order_down": "下移",
