@@ -41,6 +41,7 @@ object FeatureRegistry {
         features.add(com.heihun.pixivplus.feature.copyid.CopyIdFeature())
         features.add(com.heihun.pixivplus.feature.authorprofile.AuthorProfileLinksFeature())
         features.add(com.heihun.pixivplus.feature.imageviewer.ImageViewerFeature())
+        features.add(com.heihun.pixivplus.feature.menuorder.MenuOrderFeature())
 
         for (feature in features) {
             try {
@@ -73,6 +74,10 @@ object FeatureRegistry {
         watchedKeys.add(ConfigKeys.PAWCHIVE_SEARCH_ENABLED)
         watchedKeys.add(ConfigKeys.ILLUST_BADGE_ENABLED)
         watchedKeys.add(ConfigKeys.COPY_ID_ENABLED)
+        watchedKeys.add(ConfigKeys.MENU_ORDER_ENABLED)
+        watchedKeys.add(ConfigKeys.MENU_ORDER_ILLUST)
+        watchedKeys.add(ConfigKeys.MENU_ORDER_NOVEL)
+        watchedKeys.add(ConfigKeys.MENU_ORDER_AUTHOR)
         watchedKeys.add(ConfigKeys.FILTER_KEYWORDS)
         watchedKeys.add(ConfigKeys.FILTER_TAGS)
         watchedKeys.add(ConfigKeys.FILTER_AUTHORS)

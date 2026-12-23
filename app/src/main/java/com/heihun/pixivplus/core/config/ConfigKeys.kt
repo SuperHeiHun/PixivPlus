@@ -52,6 +52,10 @@ object ConfigKeys {
     val PAWCHIVE_SEARCH_ENABLED = ConfigKey("pawchive_search_enabled", false, { it.toString() }, { it.toBoolean() })
     val ILLUST_BADGE_ENABLED = ConfigKey("illust_badge_enabled", false, { it.toString() }, { it.toBoolean() })
     val COPY_ID_ENABLED = ConfigKey("copy_id_enabled", false, { it.toString() }, { it.toBoolean() })
+    val MENU_ORDER_ENABLED = ConfigKey("menu_order_enabled", false, { it.toString() }, { it.toBoolean() })
+    val MENU_ORDER_ILLUST = ConfigKey("menu_order_illust", "", { it }, { it })
+    val MENU_ORDER_NOVEL = ConfigKey("menu_order_novel", "", { it }, { it })
+    val MENU_ORDER_AUTHOR = ConfigKey("menu_order_author", "", { it }, { it })
 
     /** ID 跳转上次选择的类型，随常规设置保存与备份；非法值回退作者。 */
     val ID_JUMP_TYPE = ConfigKey("id_jump_type", IdJumpPolicy.Type.AUTHOR.key,

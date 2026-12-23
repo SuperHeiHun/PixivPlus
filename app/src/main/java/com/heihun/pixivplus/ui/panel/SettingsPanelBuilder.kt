@@ -364,6 +364,10 @@ object SettingsPanelBuilder {
         addRow(card, UiKit.switchRow(activity, S.ILLUST_BADGE(), S.ILLUST_BADGE_HINT(),
             configValue(ConfigKeys.ILLUST_BADGE_ENABLED)
         ) { checked -> putConfig(ConfigKeys.ILLUST_BADGE_ENABLED, checked) })
+        addRow(card, UiKit.switchRow(activity, S.MENU_ORDER(), S.MENU_ORDER_HINT(),
+            configValue(ConfigKeys.MENU_ORDER_ENABLED), actionLabel = S.MENU_ORDER_CONFIG() + " ›",
+            onAction = { MenuOrderSettingsDialog.show(activity) }
+        ) { checked -> putConfig(ConfigKeys.MENU_ORDER_ENABLED, checked) })
         addRow(card, UiKit.switchRow(activity, S.COPY_ID(), S.COPY_ID_HINT(),
             configValue(ConfigKeys.COPY_ID_ENABLED)
         ) { checked -> putConfig(ConfigKeys.COPY_ID_ENABLED, checked) })
