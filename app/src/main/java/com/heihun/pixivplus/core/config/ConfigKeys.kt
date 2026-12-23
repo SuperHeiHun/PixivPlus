@@ -39,6 +39,10 @@ object ConfigKeys {
     val UGOIRA_AUTO_WIFI = ConfigKey("ugoira_auto_wifi", false, { it.toString() }, { it.toBoolean() })
     val UGOIRA_AUTO_MOBILE = ConfigKey("ugoira_auto_mobile", false, { it.toString() }, { it.toBoolean() })
     val UGOIRA_PRELOAD = ConfigKey("ugoira_preload", false, { it.toString() }, { it.toBoolean() })
+    val UGOIRA_CACHE = ConfigKey("ugoira_cache", false, { it.toString() }, { it.toBoolean() })
+    val UGOIRA_CACHE_MINUTES = ConfigKey("ugoira_cache_minutes", "30",
+        com.heihun.pixivplus.feature.imageviewer.UgoiraDiskCache::minutes,
+        com.heihun.pixivplus.feature.imageviewer.UgoiraDiskCache::minutes)
     val CAPTION_COLLAPSE_ENABLED = ConfigKey("caption_collapse_enabled", false, { it.toString() }, { it.toBoolean() })
     val CAPTION_COLLAPSE_LINES = ConfigKey("caption_collapse_lines", CaptionPreviewLines.DEFAULT.toString(),
         CaptionPreviewLines::normalize, CaptionPreviewLines::normalize)

@@ -1,4 +1,8 @@
 {
+  "settings.ugoira_cache": "Local animation cache",
+  "settings.ugoira_cache_hint": "Off by default. Reuse loaded frames for 30 minutes by default. Up to 64MB per artwork and 256MB total. Expired entries are removed on the next cache access.",
+  "settings.ugoira_cache_minutes": "Cache retention (minutes)",
+  "settings.ugoira_cache_duration_hint": "1–10080 minutes; default 30. Disabling stops cache reads and writes. Existing entries expire on the next enabled access.",
   "settings.ugoira_preload": "Preload adjacent animations",
   "settings.ugoira_preload_hint": "Off by default. Preload one artwork on each side using auto-load and network settings. Only the visible page plays.",
   "version": 1,

@@ -351,6 +351,10 @@ object SettingsPanelBuilder {
             actionLabel = S.UGOIRA_NETWORK() + " ›",
             onAction = { ImageViewerSettingsDialog.showNetwork(activity) }
         ) { checked -> putConfig(ConfigKeys.UGOIRA_AUTO_ENABLED, checked) })
+        addRow(card, UiKit.switchRow(activity, S.UGOIRA_CACHE(), S.UGOIRA_CACHE_HINT(),
+            configValue(ConfigKeys.UGOIRA_CACHE), actionLabel = S.UGOIRA_CACHE_MINUTES() + " ›",
+            onAction = { ImageViewerSettingsDialog.showCache(activity) }
+        ) { checked -> putConfig(ConfigKeys.UGOIRA_CACHE, checked) })
         addRow(card, UiKit.switchRow(activity, S.EXTERNAL_LINK_CONFIRM(), S.EXTERNAL_LINK_CONFIRM_HINT(),
             configValue(ConfigKeys.EXTERNAL_LINK_CONFIRM_ENABLED)
         ) { checked -> putConfig(ConfigKeys.EXTERNAL_LINK_CONFIRM_ENABLED, checked) })

@@ -30,6 +30,7 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
 
     override fun hook(host: Host) {
         if (host.versionName != "6.192.1") return
+        UgoiraCacheHook.hook(host.classLoader)
         val nativePreview = NativeUgoiraPreview(host.classLoader) { store.get(ConfigKeys.UGOIRA_ZOOM_ENABLED) }
         this.nativePreview = nativePreview
         nativePreview.hook()

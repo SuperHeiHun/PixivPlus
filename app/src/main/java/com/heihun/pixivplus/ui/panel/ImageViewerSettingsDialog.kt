@@ -41,4 +41,10 @@ internal object ImageViewerSettingsDialog {
         UiKit.applyDialogWidth(dialog, 0.92f, 520)
         UiKit.animateDialogIn(root)
     }
+
+    fun showCache(activity: Activity) = show(activity, S.UGOIRA_CACHE()) { content ->
+        val store = ConfigStoreRegistry.store
+        content.addView(UiKit.inputRow(activity, S.UGOIRA_CACHE_MINUTES(), store.get(ConfigKeys.UGOIRA_CACHE_MINUTES),
+            S.UGOIRA_CACHE_DURATION_HINT(), singleLine = true) { store.put(ConfigKeys.UGOIRA_CACHE_MINUTES, it) })
+    }
 }

@@ -1,4 +1,8 @@
 {
+  "settings.ugoira_cache": "动图本地缓存",
+  "settings.ugoira_cache_hint": "默认关闭。缓存已加载帧，再次加载时优先复用；默认保留30分钟。单作品最多64MB，总计256MB，过期内容在下次缓存访问时清理。",
+  "settings.ugoira_cache_minutes": "缓存保留时长（分钟）",
+  "settings.ugoira_cache_duration_hint": "1–10080分钟，默认30。关闭后不读写缓存，已有缓存按时长在下次开启访问时清理。",
   "settings.ugoira_preload": "预载左右相邻动图",
   "settings.ugoira_preload_hint": "默认关闭。开启后预载左右各一项，沿用自动加载与网络设置，仅当前可见页播放。",
   "version": 1,
