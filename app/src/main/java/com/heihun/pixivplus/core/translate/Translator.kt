@@ -40,7 +40,23 @@ object Translator {
         Target("zh-TW", S.TARGET_ZH_TW()),
         Target("en", S.TARGET_EN()),
         Target("ja", S.TARGET_JA()),
-        Target("ko", S.TARGET_KO())
+        Target("ko", S.TARGET_KO()),
+        Target("fr", "Français"),
+        Target("de", "Deutsch"),
+        Target("es", "Español"),
+        Target("pt", "Português"),
+        Target("it", "Italiano"),
+        Target("ru", "Русский"),
+        Target("uk", "Українська"),
+        Target("pl", "Polski"),
+        Target("nl", "Nederlands"),
+        Target("tr", "Türkçe"),
+        Target("ar", "العربية"),
+        Target("hi", "हिन्दी"),
+        Target("th", "ไทย"),
+        Target("vi", "Tiếng Việt"),
+        Target("id", "Bahasa Indonesia"),
+        Target("ms", "Bahasa Melayu")
     )
 
     private val cache = ConcurrentHashMap<String, String>()

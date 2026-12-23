@@ -18,7 +18,7 @@ import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.ui.UiKit
 import com.heihun.pixivplus.ui.theme.Md3
 
-/** The existing target-language entry now contains provider segments and AI configuration. */
+/** Two pages reuse the existing segmented controls and settings rows. */
 internal object TranslationSettingsDialog {
     fun show(activity: Activity, onChanged: () -> Unit) {
         val store = ConfigStoreRegistry.store
@@ -32,15 +32,16 @@ internal object TranslationSettingsDialog {
             orientation = LinearLayout.VERTICAL
             setPadding(UiKit.dp(activity, 16), 0, UiKit.dp(activity, 16), UiKit.dp(activity, 16))
         }
-        content.addView(UiKit.cardSectionTitle(activity, S.TRANSLATE_PROVIDER()))
-        val providers = listOf(TranslationProvider.GOOGLE to "Google", TranslationProvider.OPENAI_CHAT to "OpenAI")
+        val pages = listOf(S.TRANSLATE_TARGET(), S.TRANSLATE_PROVIDER())
+        var selectedPage = 0
         val segments = RadioGroup(activity).apply { orientation = RadioGroup.HORIZONTAL }
+        val languages = RadioGroup(activity).apply { orientation = RadioGroup.VERTICAL }
+        val providerPage = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         val aiSettings = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         fun refreshSegments() {
-            val selected = TranslationProvider.normalize(store.get(ConfigKeys.TRANSLATE_PROVIDER))
-            providers.forEachIndexed { index, provider ->
+            pages.forEachIndexed { index, _ ->
                 val button = segments.getChildAt(index) as RadioButton
-                val active = selected == provider.first
+                val active = selectedPage == index
                 button.isChecked = active
                 button.setTextColor(if (active) palette.onPrimaryContainer else palette.onSurfaceVariant)
                 val shape = GradientDrawable().apply {
@@ -53,12 +54,13 @@ internal object TranslationSettingsDialog {
                         setColor(Color.WHITE)
                     })
             }
+            languages.visibility = if (selectedPage == 0) android.view.View.VISIBLE else android.view.View.GONE
+            providerPage.visibility = if (selectedPage == 1) android.view.View.VISIBLE else android.view.View.GONE
         }
-        providers.forEachIndexed { index, provider ->
+        pages.forEachIndexed { index, title ->
             segments.addView(RadioButton(activity).apply {
                 id = android.view.View.generateViewId()
-                text = provider.second
-                contentDescription = if (index == 0) S.TRANSLATE_PROVIDER_GOOGLE() else S.TRANSLATE_PROVIDER_OPENAI()
+                text = title
                 buttonDrawable = null
                 gravity = Gravity.CENTER
                 typeface = Md3.medium
@@ -69,18 +71,13 @@ internal object TranslationSettingsDialog {
                     if (index > 0) marginStart = UiKit.dp(activity, 2)
                 }
                 setOnClickListener {
-                    store.put(ConfigKeys.TRANSLATE_PROVIDER, provider.first)
+                    selectedPage = index
                     refreshSegments()
-                    SettingsPanelBuilder.renderAiTranslationSettings(activity, aiSettings,
-                        provider.first == TranslationProvider.OPENAI_CHAT)
-                    onChanged()
                 }
             })
         }
         refreshSegments()
         content.addView(segments)
-        content.addView(UiKit.cardSectionTitle(activity, S.TRANSLATE_TARGET()))
-        val languages = RadioGroup(activity).apply { orientation = RadioGroup.VERTICAL }
         Translator.TARGETS.forEach { target ->
             languages.addView(RadioButton(activity).apply {
                 id = android.view.View.generateViewId()
@@ -98,9 +95,30 @@ internal object TranslationSettingsDialog {
             })
         }
         content.addView(languages)
+        val providers = RadioGroup(activity).apply { orientation = RadioGroup.VERTICAL }
+        listOf(TranslationProvider.GOOGLE to S.TRANSLATE_PROVIDER_GOOGLE(),
+            TranslationProvider.OPENAI_CHAT to S.TRANSLATE_PROVIDER_OPENAI()).forEach { (key, label) ->
+            providers.addView(RadioButton(activity).apply {
+                id = android.view.View.generateViewId()
+                text = label
+                textSize = 16f
+                typeface = Md3.regular
+                setTextColor(palette.onSurface)
+                buttonTintList = ColorStateList.valueOf(palette.primary)
+                minimumHeight = UiKit.dp(activity, 48)
+                isChecked = TranslationProvider.normalize(store.get(ConfigKeys.TRANSLATE_PROVIDER)) == key
+                setOnClickListener {
+                    store.put(ConfigKeys.TRANSLATE_PROVIDER, key)
+                    SettingsPanelBuilder.renderAiTranslationSettings(activity, aiSettings, key == TranslationProvider.OPENAI_CHAT)
+                    onChanged()
+                }
+            })
+        }
+        providerPage.addView(providers)
         SettingsPanelBuilder.renderAiTranslationSettings(activity, aiSettings,
             store.get(ConfigKeys.TRANSLATE_PROVIDER) == TranslationProvider.OPENAI_CHAT)
-        content.addView(aiSettings)
+        providerPage.addView(aiSettings)
+        content.addView(providerPage)
         val maxHeightDp = (activity.resources.displayMetrics.heightPixels /
             activity.resources.displayMetrics.density * 0.65f).toInt().coerceAtMost(600)
         root.addView(UiKit.maxHeightScroll(activity, maxHeightDp).apply { addView(content) })
