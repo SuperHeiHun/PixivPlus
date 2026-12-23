@@ -24,16 +24,6 @@ internal class ApngWriter(output: OutputStream, private val width: Int, private 
     override fun addFrame(rgb: IntArray, delayMs: Int) {
         check(!finished && written < frames)
         require(rgb.size == width * height && delayMs in 1..655350)
-        var numerator = delayMs
-        var denominator = 1000
-        fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
-        val divisor = gcd(numerator, denominator)
-        numerator /= divisor; denominator /= divisor
-        require(numerator <= 65535)
-        chunk("fcTL", data {
-            writeInt(sequence++); writeInt(width); writeInt(height); writeInt(0); writeInt(0)
-            writeShort(numerator); writeShort(denominator); writeByte(0); writeByte(0)
-        })
         val compressed = ByteArrayOutputStream()
         DeflaterOutputStream(compressed).use { zip ->
             val row = ByteArray(1 + width * 4)
@@ -51,14 +41,27 @@ internal class ApngWriter(output: OutputStream, private val width: Int, private 
             }
         }
         val bytes = compressed.toByteArray()
-        var start = 0
-        while (start < bytes.size) {
-            val end = minOf(start + 65536, bytes.size)
-            if (written == 0) chunk("IDAT", bytes.copyOfRange(start, end))
-            else chunk("fdAT", data { writeInt(sequence++); write(bytes, start, end - start) })
-            start = end
+        var remaining = delayMs
+        while (remaining > 0) {
+            check(written < frames)
+            val delay = minOf(remaining, 65535)
+            fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
+            val divisor = gcd(delay, 1000)
+            chunk("fcTL", data {
+                writeInt(sequence++); writeInt(width); writeInt(height); writeInt(0); writeInt(0)
+                writeShort(delay / divisor); writeShort(1000 / divisor); writeByte(0); writeByte(0)
+            })
+            var start = 0
+            while (start < bytes.size) {
+                com.heihun.pixivplus.core.task.TaskExecution.check()
+                val end = minOf(start + 65536, bytes.size)
+                if (written == 0) chunk("IDAT", bytes.copyOfRange(start, end))
+                else chunk("fdAT", data { writeInt(sequence++); write(bytes, start, end - start) })
+                start = end
+            }
+            remaining -= delay
+            written++
         }
-        written++
     }
 
     override fun finish() {

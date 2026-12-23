@@ -101,7 +101,8 @@ object MediaExporter {
                             width = options.outWidth; height = options.outHeight
                             writer = when (format) {
                                 DownloadFormat.GIF -> GifWriter(output, width, height)
-                                DownloadFormat.APNG -> ApngWriter(output, width, height, entries.size)
+                                DownloadFormat.APNG -> ApngWriter(output, width, height,
+                                    metadata.frames.sumOf { (it.delayMs + 65534) / 65535 })
                                 DownloadFormat.MP4 -> Mp4Writer(gif, width, height)
                                 else -> error("Not an animation format")
                             }

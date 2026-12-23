@@ -177,14 +177,14 @@ class IllustSaveFeature : ConfigurableFeature("illust_save", "插画与动图保
         ChoiceDialog.show(activity, W.SAVE_GIF(), listOf("GIF", "APNG", "MP4"), -1) { which ->
             val format = listOf(DownloadFormat.GIF, DownloadFormat.APNG, DownloadFormat.MP4)[which]
             ConfirmDialog.show(activity, format.name, W.GIF_INFO(), C.SAVE()) {
-            chooseFolder(activity) { folder ->
-                runJob(activity, W.PREPARE_UGOIRA(), {
-                    val store = ConfigStoreRegistry.store
-                    val info = MediaRepository.info(store, id, entity)
-                    val stem = MediaNames.stem(info.author, info.title, id, store.get(ConfigKeys.ILLUST_SAVE_NAME_TEMPLATE))
-                    DownloadPlan(id, stem, folder.toString(), format)
-                }) { plan -> DownloadJobs.submit(activity, plan) }
-            }
+                chooseFolder(activity) { folder ->
+                    runJob(activity, W.PREPARE_UGOIRA(), {
+                        val store = ConfigStoreRegistry.store
+                        val info = MediaRepository.info(store, id, entity)
+                        val stem = MediaNames.stem(info.author, info.title, id, store.get(ConfigKeys.ILLUST_SAVE_NAME_TEMPLATE))
+                        DownloadPlan(id, stem, folder.toString(), format)
+                    }) { plan -> DownloadJobs.submit(activity, plan) }
+                }
             }
         }
     }

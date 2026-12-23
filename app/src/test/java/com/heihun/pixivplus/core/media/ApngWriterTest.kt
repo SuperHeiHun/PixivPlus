@@ -51,4 +51,30 @@ class ApngWriterTest {
             assertEquals(plan, DownloadPlan.decode(plan.encode()))
         }
     }
+
+    @Test fun `long frame delay splits without timing loss`() {
+        val bytes = ByteArrayOutputStream()
+        ApngWriter(bytes, 1, 1, 2).apply {
+            addFrame(intArrayOf(0xff808080.toInt()), 70001)
+            finish()
+        }
+        val input = DataInputStream(ByteArrayInputStream(bytes.toByteArray()))
+        input.skipBytes(8)
+        var total = 0
+        var controls = 0
+        while (input.available() > 0) {
+            val size = input.readInt()
+            val type = ByteArray(4).also { input.readFully(it) }.toString(Charsets.US_ASCII)
+            val data = ByteArray(size).also { input.readFully(it) }
+            input.readInt()
+            if (type == "fcTL") {
+                val frame = DataInputStream(ByteArrayInputStream(data))
+                frame.skipBytes(20)
+                total += frame.readUnsignedShort() * 1000 / frame.readUnsignedShort()
+                controls++
+            }
+        }
+        assertEquals(2, controls)
+        assertEquals(70001, total)
+    }
 }
