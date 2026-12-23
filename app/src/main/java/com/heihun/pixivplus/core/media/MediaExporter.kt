@@ -51,7 +51,9 @@ object MediaExporter {
         } finally { destination.close(); temp.deleteRecursively() } // 只回滚本次文件和随机临时目录。
     }
 
-    fun saveGif(context: Context, store: ConfigStore, folder: Uri, id: Long, stem: String, checkpoint: File): SavedFile {
+    fun saveAnimation(context: Context, store: ConfigStore, folder: Uri, id: Long, stem: String, checkpoint: File,
+        format: DownloadFormat): SavedFile {
+        require(format.animation)
         val temp = scratchDirectory(checkpoint)
         val destination = OutputTransaction(context, folder.toString())
         try {
@@ -60,7 +62,8 @@ object MediaExporter {
             val archive = File(checkpoint, "frames.zip")
             TaskExecution.progress(D.DOWNLOAD_UGOIRA())
             MediaRepository.download(store, metadata.zipUrl, archive, 128 * 1024 * 1024)
-            val gif = File(temp, "$stem.gif")
+            val extension = format.name.lowercase(java.util.Locale.ROOT)
+            val gif = File(temp, "$stem.$extension")
             ZipFile(archive).use { zip ->
                 // 校验所有帧存在且大小受限。不解压路径，不按 ZIP 条目顺序猜测帧顺序。
                 var total = 0L
@@ -71,10 +74,11 @@ object MediaExporter {
                     require(total <= 512L * 1024 * 1024) { D.ARCHIVE_UNPACK_LIMIT() }
                     entry
                 }
-                gif.outputStream().buffered().use { output ->
-                    var writer: GifWriter? = null
+                (if (format == DownloadFormat.MP4) java.io.ByteArrayOutputStream() else gif.outputStream()).buffered().use { output ->
+                    var writer: AnimationWriter? = null
                     var width = 0
                     var height = 0
+                    try {
                     entries.forEachIndexed { index, entry ->
                         TaskExecution.progress(D.CONVERTING_GIF(index + 1, entries.size), index + 1, entries.size)
                         val bytes = zip.getInputStream(entry).use { input ->
@@ -95,7 +99,12 @@ object MediaExporter {
                             options.outWidth.toLong() * options.outHeight <= 4_000_000) { D.BAD_FRAME_RESOLUTION() }
                         if (writer == null) {
                             width = options.outWidth; height = options.outHeight
-                            writer = GifWriter(output, width, height)
+                            writer = when (format) {
+                                DownloadFormat.GIF -> GifWriter(output, width, height)
+                                DownloadFormat.APNG -> ApngWriter(output, width, height, entries.size)
+                                DownloadFormat.MP4 -> Mp4Writer(gif, width, height)
+                                else -> error("Not an animation format")
+                            }
                         }
                         require(options.outWidth == width && options.outHeight == height) { D.FRAME_DIMENSIONS_DIFFER() }
                         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error(D.FRAME_DECODE_FAILED())
@@ -108,9 +117,15 @@ object MediaExporter {
                     }
                     writer!!.finish()
                     require(gif.length() <= 512L * 1024 * 1024) { D.GIF_SIZE_LIMIT() }
+                    } finally { writer?.close() }
                 }
             }
-            val saved = destination.write(destination.root, gif.name, "image/gif") { gif.inputStream() }
+            val mime = when (format) {
+                DownloadFormat.APNG -> "image/apng"
+                DownloadFormat.MP4 -> "video/mp4"
+                else -> "image/gif"
+            }
+            val saved = destination.write(destination.root, gif.name, mime) { gif.inputStream() }
             destination.commit()
             return saved
         } catch (t: Throwable) {

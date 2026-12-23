@@ -38,8 +38,8 @@ object DownloadJobs {
                         if (restart && directory.exists()) check(directory.deleteRecursively()) { D.REMOVE_CHECKPOINT_FAILED() }
                         check(directory.mkdirs() || directory.isDirectory) { D.CREATE_CHECKPOINT_FAILED() }
                         val store = ConfigStoreRegistry.store
-                        val saved = if (plan.format == DownloadFormat.GIF) {
-                            listOf(MediaExporter.saveGif(context, store, Uri.parse(plan.folder), plan.workId, plan.stem, directory))
+                        val saved = if (plan.format.animation) {
+                            listOf(MediaExporter.saveAnimation(context, store, Uri.parse(plan.folder), plan.workId, plan.stem, directory, plan.format))
                         } else {
                             val available = images ?: MediaRepository.originals(store, plan.workId, null)
                             val selected = available.filter { it.page in plan.pages }

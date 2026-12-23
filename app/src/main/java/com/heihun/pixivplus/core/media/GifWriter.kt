@@ -5,7 +5,7 @@ import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 
 /** 流式 GIF89a 编码；逐帧自适应局部调色板与 LZW，不保留整部动图位图。 */
-class GifWriter(private val output: OutputStream, private val width: Int, private val height: Int) {
+internal class GifWriter(private val output: OutputStream, private val width: Int, private val height: Int) : AnimationWriter {
     private var finished = false
     init {
         require(width in 1..65535 && height in 1..65535 && width.toLong() * height <= 4_000_000) { D.GIF_PIXEL_LIMIT() }
@@ -17,7 +17,7 @@ class GifWriter(private val output: OutputStream, private val width: Int, privat
         output.write(byteArrayOf(3, 1, 0, 0, 0)) // 无限循环。
     }
 
-    fun addFrame(rgb: IntArray, delayMs: Int) {
+    override fun addFrame(rgb: IntArray, delayMs: Int) {
         com.heihun.pixivplus.core.task.TaskExecution.check()
         check(!finished)
         require(rgb.size == width * height)
@@ -45,7 +45,7 @@ class GifWriter(private val output: OutputStream, private val width: Int, privat
         output.write(0)
     }
 
-    fun finish() {
+    override fun finish() {
         if (!finished) {
             output.write(0x3b)
             output.flush()

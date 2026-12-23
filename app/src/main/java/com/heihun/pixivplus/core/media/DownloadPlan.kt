@@ -4,7 +4,10 @@ import com.heihun.pixivplus.core.i18n.DownloadText as D
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class DownloadFormat { IMAGES, ZIP, GIF }
+enum class DownloadFormat {
+    IMAGES, ZIP, GIF, APNG, MP4;
+    val animation: Boolean get() = this == GIF || this == APNG || this == MP4
+}
 /** 历史只保存重试参数，不保存登录令牌或全部图片 URL；重试重新获取地址。 */
 data class DownloadPlan(
     val workId: Long, val stem: String, val folder: String, val format: DownloadFormat,
@@ -25,7 +28,7 @@ data class DownloadPlan(
             require((plan.folder.startsWith("content://") || plan.folder == OutputPolicy.DEFAULT_FOLDER) &&
                 plan.cacheKey.matches(Regex("[a-fA-F0-9-]{36}"))) { D.BAD_PLAN_LOCATION() }
             require(plan.pages.size <= 1000 && plan.pages.all { it in 1..1000 } && plan.pages.distinct().size == plan.pages.size) { D.BAD_PLAN_PAGES() }
-            require(plan.format == DownloadFormat.GIF || plan.pages.isNotEmpty()) { D.NO_PLAN_PAGES() }
+            require(plan.format.animation || plan.pages.isNotEmpty()) { D.NO_PLAN_PAGES() }
             return plan
         }
     }
