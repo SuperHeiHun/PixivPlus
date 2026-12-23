@@ -20,7 +20,8 @@ import java.util.WeakHashMap
 /** Verified against the 6.192.1 q17/q94 zoom controller and detail ugoira holder. */
 class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与动图", ConfigKeys.IMAGE_ZOOM_ENABLED) {
     private data class Zoom(val max: Float, val medium: Float)
-    private data class Binding(val model: WeakReference<Any>, var attempted: Boolean = false, var ready: Boolean = false)
+    private data class Binding(val model: WeakReference<Any>, var attempted: Boolean = false,
+        var ready: Boolean = false, var held: Boolean = false)
     private val zooms = WeakHashMap<Any, Zoom>()
     private val bindings = WeakHashMap<Any, Binding>()
     private val watched = WeakHashMap<View, Boolean>()
@@ -32,6 +33,31 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
         val nativePreview = NativeUgoiraPreview(host.classLoader) { store.get(ConfigKeys.UGOIRA_ZOOM_ENABLED) }
         this.nativePreview = nativePreview
         nativePreview.hook()
+        // wba.b(true) runs before Thread.start on Surface recreation.
+        R.loadClass(host.classLoader, "wba")?.let { renderer ->
+            XposedBridge.hookAllMethods(renderer, "b", object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) = safely {
+                    if (param.args.firstOrNull() == true) {
+                        val view = R.readField(param.thisObject, "f") ?: return@safely
+                        bindings.keys.firstOrNull { R.readField(it, "ugoiraView") === view }
+                            ?.let(::updatePlayback)
+                    }
+                }
+            })
+        }
+        R.loadClass(host.classLoader, "jp.pxv.android.feature.illustviewer.detail.UgoiraView")?.let { view ->
+            for (method in listOf("setFrames", "b")) XposedBridge.hookAllMethods(view, method, object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) = safely {
+                    if (method == "setFrames") bindings.keys.firstOrNull {
+                        R.readField(it, "ugoiraView") === param.thisObject
+                    }?.let(::updatePlayback)
+                }
+                override fun afterHookedMethod(param: MethodHookParam) = safely {
+                    bindings.keys.firstOrNull { R.readField(it, "ugoiraView") === param.thisObject }
+                        ?.let(::updatePlayback)
+                }
+            })
+        }
         val controller = R.loadClass(host.classLoader, "q17")
         if (controller != null) {
             XposedBridge.hookAllConstructors(controller, object : XC_MethodHook() {
@@ -100,6 +126,7 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
             posted = false
             safely {
                 val current = reference.get() ?: return@safely
+                updatePlayback(current)
                 val model = bindings[current]?.model?.get() ?: return@safely
                 val start = R.readField(current, "startButton") as? ImageButton ?: return@safely
                 autoLoad(current, model, start)
@@ -123,6 +150,7 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
                 observer = null
                 item.removeCallbacks(check)
                 posted = false
+                reference.get()?.let { safely { updatePlayback(it, detached = true) } }
             }
         })
         if (item.isAttachedToWindow) attach()
@@ -148,6 +176,32 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))) return
         binding.attempted = true
         if (!start.performClick()) binding.attempted = false // Native download path only.
+    }
+
+    private fun updatePlayback(holder: Any, detached: Boolean = false) {
+        val binding = bindings[holder] ?: return
+        if (!binding.attempted) return // Do not change manually loaded host animations.
+        val item = R.readField(holder, "itemView") as? View ?: return
+        val view = R.readField(holder, "ugoiraView") ?: return
+        val foreground = !detached && item.isAttachedToWindow && item.isShown && item.hasWindowFocus() &&
+            item.windowVisibility == View.VISIBLE && isForeground(item)
+        val lock = R.readField(view, "f") ?: return
+        synchronized(lock) {
+            val renderer = R.readField(view, "e") ?: return
+            val state = R.readField(renderer, "a") as? Int ?: return
+            if (!foreground && state == 1) {
+                R.findField(renderer.javaClass, "a")?.setInt(renderer, 2)
+                binding.held = true
+            } else if (foreground && binding.held) {
+                if (state == 2) R.findField(renderer.javaClass, "a")?.setInt(renderer, 1)
+                binding.held = false // State 4 remains an explicit user/preview pause.
+            }
+        }
+    }
+
+    private fun isForeground(item: View): Boolean {
+        val visible = android.graphics.Rect()
+        return item.getGlobalVisibleRect(visible) && UgoiraPreviewPolicy.foreground(item.width, visible.width())
     }
 
     private fun isLoadTarget(item: View, model: Any): Boolean {
