@@ -4,19 +4,14 @@ import com.heihun.pixivplus.core.i18n.DownloadText as D
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 
-/** 流式 GIF89a 编码；RGB332 256 色全局调色板，逐帧 LZW，不保留整部动图位图。 */
+/** 流式 GIF89a 编码；逐帧自适应局部调色板与 LZW，不保留整部动图位图。 */
 class GifWriter(private val output: OutputStream, private val width: Int, private val height: Int) {
     private var finished = false
     init {
         require(width in 1..65535 && height in 1..65535 && width.toLong() * height <= 4_000_000) { D.GIF_PIXEL_LIMIT() }
         output.write("GIF89a".toByteArray(Charsets.US_ASCII))
         word(width); word(height)
-        output.write(byteArrayOf(0xf7.toByte(), 0, 0))
-        for (index in 0..255) {
-            output.write((index ushr 5) * 255 / 7)
-            output.write((index ushr 2 and 7) * 255 / 7)
-            output.write((index and 3) * 255 / 3)
-        }
+        output.write(byteArrayOf(0x70, 0, 0)) // No global palette.
         output.write(byteArrayOf(0x21, 0xff.toByte(), 11))
         output.write("NETSCAPE2.0".toByteArray(Charsets.US_ASCII))
         output.write(byteArrayOf(3, 1, 0, 0, 0)) // 无限循环。
@@ -31,9 +26,15 @@ class GifWriter(private val output: OutputStream, private val width: Int, privat
         word(((delayMs + 5) / 10).coerceIn(1, 65535))
         output.write(byteArrayOf(0, 0, 0x2c))
         word(0); word(0); word(width); word(height)
-        output.write(0)
+        val indexed = GifPalette.index(rgb)
+        output.write(0x87) // 256-colour local palette for this frame.
+        indexed.colors.forEach { color ->
+            output.write(color ushr 16 and 255)
+            output.write(color ushr 8 and 255)
+            output.write(color and 255)
+        }
         output.write(8) // LZW 最小码长。
-        val encoded = compress(rgb)
+        val encoded = compress(indexed.pixels)
         var index = 0
         while (index < encoded.size) {
             val size = minOf(255, encoded.size - index)
@@ -70,12 +71,11 @@ class GifWriter(private val output: OutputStream, private val width: Int, privat
                 bufferedBits -= 8
             }
         }
-        fun palette(color: Int): Int = (color ushr 16 and 0xe0) or (color ushr 11 and 0x1c) or (color ushr 6 and 3)
         emit(256)
-        var prefix = palette(rgb[0])
+        var prefix = rgb[0]
         for (index in 1 until rgb.size) {
             if (index % 4096 == 0) com.heihun.pixivplus.core.task.TaskExecution.check()
-            val value = palette(rgb[index])
+            val value = rgb[index]
             val key = prefix shl 8 or value
             val known = dictionary[key]
             if (known != null) {

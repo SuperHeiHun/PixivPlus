@@ -44,15 +44,14 @@ class GifWriterTest {
 
     @Test fun `lzw growth and resets decode all pixels`() {
         val random = java.util.Random(41)
-        val pixels = IntArray(300 * 300) { random.nextInt(0x1000000) }
+        val colors = IntArray(256) { random.nextInt(0x1000000) }
+        val pixels = IntArray(300 * 300) { colors[random.nextInt(colors.size)] }
         val bytes = ByteArrayOutputStream()
         GifWriter(bytes, 300, 300).apply { addFrame(pixels, 80); finish() }
         val image = imageIO.getMethod("read", InputStream::class.java).invoke(null, ByteArrayInputStream(bytes.toByteArray()))
         for (index in pixels.indices) {
             val source = pixels[index]
-            val expected = ((source ushr 21 and 7) * 255 / 7 shl 16) or
-                ((source ushr 13 and 7) * 255 / 7 shl 8) or ((source ushr 6 and 3) * 255 / 3)
-            assertEquals("pixel $index", expected, rgb(image, index % 300, index / 300))
+            assertEquals("pixel $index", source, rgb(image, index % 300, index / 300))
         }
     }
 }
