@@ -10,6 +10,7 @@ import android.widget.Toast
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.i18n.WorkText as W
+import com.heihun.pixivplus.core.net.AuthorProfileFix
 import com.heihun.pixivplus.core.translate.CaptionLinks
 import com.heihun.pixivplus.core.util.DetailPagerResolver
 import com.heihun.pixivplus.core.util.FeatureMenuOrder
@@ -30,6 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** 从当前作者实体读取名称和简介，点击选择后才把关键词发往外部网站。 */
 class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive 作者搜索", ConfigKeys.PAWCHIVE_SEARCH_ENABLED) {
     private val fragments = WeakHashMap<Any, Unit>()
+    private val pendingProfiles = WeakHashMap<Activity, Unit>()
     private companion object {
         const val ID_PAWCHIVE_SEARCH = 0x00f60001
         val ILLUST_ACTIVITIES = setOf(
@@ -164,29 +166,52 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive �
             Toast.makeText(activity, W.PAWCHIVE_USER_UNAVAILABLE(), Toast.LENGTH_LONG).show()
             return
         }
-        show(activity, user, emptyList()) { currentUser(activity) }
+        val id = ReflectUtil.readField(user, "id") as? Long ?: return
+        if (pendingProfiles.containsKey(activity)) return
+        pendingProfiles[activity] = Unit
+        Toast.makeText(activity, W.PAWCHIVE_PROFILE_LOADING(), Toast.LENGTH_SHORT).show()
+        val ref = WeakReference(activity)
+        // The restored Compose header uses a temporary user copy; the StateFlow comment remains empty.
+        // Reuse the same UID-validated web payload/cache, independent of the profile display switch.
+        AuthorProfileFix.load(id) { content ->
+            val page = ref.get() ?: return@load
+            pendingProfiles.remove(page)
+            if (page.isFinishing || page.isDestroyed || !ForegroundActivityTracker.isResumed(page) ||
+                !isEnabled(ConfigStoreRegistry.store)) return@load
+            val current = currentUser(page)?.takeIf { ReflectUtil.readField(it, "id") == id } ?: return@load
+            if (content == null) Toast.makeText(page, W.PAWCHIVE_PROFILE_UNAVAILABLE(), Toast.LENGTH_LONG).show()
+            show(page, current, listOfNotNull(content?.bio, content?.bioHtml)) { currentUser(page) }
+        }
     }
 
     private fun show(activity: Activity, user: Any, captionSources: List<String>, current: () -> Any?) {
         if (user.javaClass.name != "jp.pxv.android.domain.commonentity.PixivUser") return
         val id = ReflectUtil.readField(user, "id")
         val name = ReflectUtil.readField(user, "name") as? String
-        val names = PawchiveSearchPolicy.registrationNamesFromSources(
-            listOfNotNull(ReflectUtil.readField(user, "comment") as? String) + captionSources)
+        val sources = listOfNotNull(ReflectUtil.readField(user, "comment") as? String) + captionSources
         fun valid() = isEnabled(ConfigStoreRegistry.store) && ForegroundActivityTracker.isResumed(activity) &&
             id is Long && id > 0 && ReflectUtil.readField(current(), "id") == id
-        val choices = ArrayList<Pair<String, String>>()
-        if (!name.isNullOrBlank()) choices.add(W.PAWCHIVE_BY_USERNAME(name) to name)
-        for (registration in names) choices.add(W.PAWCHIVE_BY_REGISTRATION(registration) to registration)
+        data class Choice(val label: String, val query: String, val service: PawchiveSearchPolicy.Service)
+        val choices = ArrayList<Choice>()
+        var hasRegistration = false
+        for (service in PawchiveSearchPolicy.Service.entries) {
+            if (!name.isNullOrBlank()) choices.add(Choice("${service.label} · ${W.PAWCHIVE_BY_USERNAME(name)}", name, service))
+            val names = PawchiveSearchPolicy.registrationNamesFromSources(sources, service)
+            if (names.isNotEmpty()) hasRegistration = true
+            for (registration in names) choices.add(Choice(
+                if (service == PawchiveSearchPolicy.Service.FANBOX) W.PAWCHIVE_BY_REGISTRATION(registration)
+                else W.PAWCHIVE_BY_PATREON_REGISTRATION(registration), registration, service))
+        }
         if (choices.isEmpty()) {
             Toast.makeText(activity, W.PAWCHIVE_USER_UNAVAILABLE(), Toast.LENGTH_LONG).show()
             return
         }
-        val hint = W.PAWCHIVE_SEARCH_HINT() + if (names.isEmpty()) "\n" + W.PAWCHIVE_NO_FANBOX() else ""
+        val hint = W.PAWCHIVE_SEARCH_HINT() + if (!hasRegistration) "\n" + W.PAWCHIVE_NO_FANBOX() else ""
         val selected = AtomicBoolean(false)
-        ChoiceDialog.show(activity, W.PAWCHIVE_SEARCH(), choices.map { it.first }, -1, subtitle = hint) { index ->
+        ChoiceDialog.show(activity, W.PAWCHIVE_SEARCH(), choices.map { it.label }, -1, subtitle = hint) { index ->
             if (!valid() || !selected.compareAndSet(false, true)) return@show
-            val url = PawchiveSearchPolicy.searchUrl(choices[index].second) ?: return@show
+            val choice = choices.getOrNull(index) ?: return@show
+            val url = PawchiveSearchPolicy.searchUrl(choice.query, choice.service) ?: return@show
             CaptionLinks.fromUrl(url, 0, url.length)?.let { LinkNavigator.dispatch(activity, it, isCurrent = ::valid) }
         }
     }

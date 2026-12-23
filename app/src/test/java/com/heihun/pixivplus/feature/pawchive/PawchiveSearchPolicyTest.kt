@@ -1,10 +1,56 @@
 package com.heihun.pixivplus.feature.pawchive
 
 import java.net.URLEncoder
+import com.heihun.pixivplus.core.net.AuthorProfilePayload
 import org.junit.Assert.*
 import org.junit.Test
 
 class PawchiveSearchPolicyTest {
+    private val patreon = PawchiveSearchPolicy.Service.PATREON
+
+    @Test fun `patreon legacy and modern creator links yield service scoped names`() {
+        for (url in listOf("https://patreon.com/Artist_Name", "www.patreon.com/Artist_Name/posts",
+            "https://www.patreon.com/c/Artist_Name/membership", "https://PATREON.com/c/Artist_Name?utm_source=pixiv")) {
+            assertEquals(url, "artist_name", PawchiveSearchPolicy.registrationName(url, patreon))
+            assertNull(url, PawchiveSearchPolicy.registrationName(url))
+        }
+        assertNull(PawchiveSearchPolicy.registrationName("https://artist.fanbox.cc", patreon))
+    }
+
+    @Test fun `patreon rejects reserved numeric user posts and deceptive destinations`() {
+        for (url in listOf("https://patreon.com/user?u=123", "https://patreon.com/posts/title-123",
+            "https://patreon.com/login", "https://patreon.com/12345", "https://patreon.com/c/",
+            "https://patreon.com.evil.test/artist", "https://evil.patreon.com/artist",
+            "https://patreon.com@evil.test/artist", "https://user@patreon.com/artist",
+            "https://patreon.com:8080/artist", "javascript:patreon.com/artist")) {
+            assertNull(url, PawchiveSearchPolicy.registrationName(url, patreon))
+        }
+    }
+
+    @Test fun `patreon html and wrapped links deduplicate without mixing services`() {
+        val jump = "https://www.pixiv.net/jump.php?" + URLEncoder.encode("https://patreon.com/c/other", "UTF-8")
+        val sources = listOf("https://same.fanbox.cc/ https://patreon.com/same",
+            "<a href=\"https://www.patreon.com/c/same\">support</a> $jump")
+        assertEquals(listOf("same", "other"), PawchiveSearchPolicy.registrationNamesFromSources(sources, patreon))
+        assertEquals(listOf("same"), PawchiveSearchPolicy.registrationNamesFromSources(sources))
+    }
+
+    @Test fun `search keeps selected service and encodes query`() {
+        assertEquals("https://pawchive.pw/artists?service=patreon&q=" + URLEncoder.encode("作者 & + # /?", "UTF-8"),
+            PawchiveSearchPolicy.searchUrl("作者 & + # /?", patreon))
+        assertNull(PawchiveSearchPolicy.searchUrl(" ", patreon))
+        assertNull(PawchiveSearchPolicy.searchUrl("a".repeat(201), patreon))
+        assertTrue(PawchiveSearchPolicy.registrationNames("a".repeat(128 * 1024 + 1), patreon).isEmpty())
+    }
+
+    @Test fun `restored web biography and html supply links while native comment is empty`() {
+        val json = """{"error":false,"body":{"userId":"11","comment":"https://restored.fanbox.cc/","commentHtml":"<a href='https://patreon.com/c/restored_artist'>support</a>"}}"""
+        val profile = AuthorProfilePayload.parseWebProfile(json, 11)!!
+        val sources = listOf("", profile.bio, profile.bioHtml)
+        assertEquals(listOf("restored"), PawchiveSearchPolicy.registrationNamesFromSources(sources))
+        assertEquals(listOf("restored_artist"), PawchiveSearchPolicy.registrationNamesFromSources(sources, patreon))
+        assertNull(AuthorProfilePayload.parseWebProfile(json, 12))
+    }
     @Test fun `fanbox registration without scheme is searchable but email is not`() {
         assertEquals("erosenro", PawchiveSearchPolicy.registrationName("erosenro.fanbox.cc/"))
         assertEquals(listOf("erosenro"), PawchiveSearchPolicy.registrationNames("FANBOX: erosenro.fanbox.cc/posts/13064678。"))
