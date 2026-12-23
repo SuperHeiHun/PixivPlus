@@ -3,6 +3,8 @@
   "locale": "en",
   "name": "English",
   "strings": {
+    "work.external_link_copy": "Copy link",
+    "work.external_link_copy_failed": "Copy failed. Long-press the link text to select and copy it.",
     "settings.menu_order": "Custom overflow menu order",
     "settings.menu_order_hint": "Off by default. Reorder illustration, novel and author page menus separately. Disable to restore the default order.",
     "settings.menu_order_config": "Configure menu order",

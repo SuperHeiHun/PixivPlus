@@ -2,6 +2,8 @@ package com.heihun.pixivplus.ui
 
 import android.app.Activity
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
@@ -9,6 +11,7 @@ import android.widget.Toast
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.i18n.WorkText as W
+import com.heihun.pixivplus.core.i18n.PanelText as P
 import com.heihun.pixivplus.core.translate.CaptionLinks
 import com.heihun.pixivplus.core.translate.LinkNavigationPolicy
 import com.heihun.pixivplus.core.util.DetailPagerResolver
@@ -36,7 +39,23 @@ internal object LinkNavigator {
         if (pending[activity] == true) return
         pending[activity] = true
         val shown = ConfirmDialog.show(activity, W.EXTERNAL_LINK_TITLE(), W.EXTERNAL_LINK_MESSAGE(link.webUrl),
-            onDismiss = { pending.remove(activity) }) {
+            onDismiss = { pending.remove(activity) },
+            selectableMessage = true,
+            auxiliaryLabel = W.EXTERNAL_LINK_COPY(),
+            onAuxiliary = {
+                // Copy exactly the displayed original URL, never the warning or the deep-link fallback.
+                try {
+                    val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    if (clipboard == null) {
+                        Toast.makeText(activity, W.EXTERNAL_LINK_COPY_FAILED(), Toast.LENGTH_SHORT).show()
+                    } else {
+                        clipboard.setPrimaryClip(ClipData.newPlainText(W.EXTERNAL_LINK_COPY(), link.webUrl))
+                        Toast.makeText(activity, P.COPIED(), Toast.LENGTH_SHORT).show()
+                    }
+                } catch (_: Exception) {
+                    Toast.makeText(activity, W.EXTERNAL_LINK_COPY_FAILED(), Toast.LENGTH_SHORT).show()
+                }
+            }) {
             if (ForegroundActivityTracker.isResumed(activity) && isCurrent()) approved(open)
         }
         if (!shown) pending.remove(activity) // 显示失败不放行。

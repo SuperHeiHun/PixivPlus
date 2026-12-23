@@ -22,6 +22,9 @@ object ConfirmDialog {
         confirmLabel: String = C.CONFIRM(),
         danger: Boolean = false,
         onDismiss: (() -> Unit)? = null,
+        selectableMessage: Boolean = false,
+        auxiliaryLabel: String? = null,
+        onAuxiliary: (() -> Unit)? = null,
         onConfirm: () -> Unit
     ): Boolean {
         try {
@@ -41,6 +44,7 @@ object ConfirmDialog {
             }
             messageScroll.addView(TextView(activity).apply {
                 text = message
+                setTextIsSelectable(selectableMessage)
                 textSize = 14f
                 setTextColor(palette.onSurfaceVariant)
                 typeface = Md3.regular
@@ -68,6 +72,11 @@ object ConfirmDialog {
             val cancel = UiKit.textButton(activity, C.CANCEL()).apply {
                 setOnClickListener { UiKit.dismissAnimated(dialog, root) }
             }
+            if (auxiliaryLabel != null && onAuxiliary != null) {
+                footer.addView(UiKit.textButton(activity, auxiliaryLabel).apply {
+                    setOnClickListener { onAuxiliary() }
+                }, LinearLayout.LayoutParams(0, UiKit.dp(activity, 48), 1f))
+            }
             val confirm = (if (danger) {
                 UiKit.dangerTextButton(activity, confirmLabel)
             } else {
@@ -81,15 +90,17 @@ object ConfirmDialog {
             footer.addView(
                 cancel,
                 LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    UiKit.dp(activity, 40)
+                    if (auxiliaryLabel != null) 0 else ViewGroup.LayoutParams.WRAP_CONTENT,
+                    UiKit.dp(activity, if (auxiliaryLabel != null) 48 else 40),
+                    if (auxiliaryLabel != null) 1f else 0f
                 )
             )
             footer.addView(
                 confirm,
                 LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    UiKit.dp(activity, 40)
+                    if (auxiliaryLabel != null) 0 else ViewGroup.LayoutParams.WRAP_CONTENT,
+                    UiKit.dp(activity, if (auxiliaryLabel != null) 48 else 40),
+                    if (auxiliaryLabel != null) 1f else 0f
                 ).apply {
                     marginStart = UiKit.dp(activity, 8)
                 }

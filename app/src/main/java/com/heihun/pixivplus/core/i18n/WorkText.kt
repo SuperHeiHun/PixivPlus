@@ -1,6 +1,8 @@
 package com.heihun.pixivplus.core.i18n
 
 internal object WorkText {
+    val EXTERNAL_LINK_COPY = Text("work.external_link_copy")
+    val EXTERNAL_LINK_COPY_FAILED = Text("work.external_link_copy_failed")
     val MUTE_BY_TAG = Text("work.mute_by_tag")
     val MUTE_CREATOR = Text("work.mute_creator")
     val MUTE_CURRENT_CREATOR = Text("work.mute_current_creator")

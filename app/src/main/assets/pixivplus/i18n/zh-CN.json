@@ -3,6 +3,8 @@
   "locale": "zh-CN",
   "name": "简体中文",
   "strings": {
+    "work.external_link_copy": "复制链接",
+    "work.external_link_copy_failed": "复制失败，请长按链接文字选择复制。",
     "settings.menu_order": "右上菜单自定义排序",
     "settings.menu_order_hint": "默认关闭。分别调整插画、小说和作者页右上菜单顺序，关闭后恢复默认顺序。",
     "settings.menu_order_config": "配置菜单顺序",
