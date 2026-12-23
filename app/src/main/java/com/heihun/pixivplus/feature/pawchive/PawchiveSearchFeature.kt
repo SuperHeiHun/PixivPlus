@@ -195,7 +195,9 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive �
         val choices = ArrayList<Choice>()
         var hasRegistration = false
         for (service in PawchiveSearchPolicy.Service.entries) {
-            if (!name.isNullOrBlank()) choices.add(Choice("${service.label} · ${W.PAWCHIVE_BY_USERNAME(name)}", name, service))
+            PawchiveSearchPolicy.usernameQuery(name, service)?.let { username ->
+                choices.add(Choice("${service.label} · ${W.PAWCHIVE_BY_USERNAME(username)}", username, service))
+            }
             val names = PawchiveSearchPolicy.registrationNamesFromSources(sources, service)
             if (names.isNotEmpty()) hasRegistration = true
             for (registration in names) choices.add(Choice(

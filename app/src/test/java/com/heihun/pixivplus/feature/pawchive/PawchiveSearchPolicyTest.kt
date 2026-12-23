@@ -10,8 +10,10 @@ class PawchiveSearchPolicyTest {
 
     @Test fun `patreon legacy and modern creator links yield service scoped names`() {
         for (url in listOf("https://patreon.com/Artist_Name", "www.patreon.com/Artist_Name/posts",
-            "https://www.patreon.com/c/Artist_Name/membership", "https://PATREON.com/c/Artist_Name?utm_source=pixiv")) {
-            assertEquals(url, "artist_name", PawchiveSearchPolicy.registrationName(url, patreon))
+            "https://www.patreon.com/c/Artist_Name/membership", "https://PATREON.com/c/Artist_Name?utm_source=pixiv",
+            "https://www.patreon.com/cw/Artist_Name", "https://www.patreon.com/cw/Artist_Name/posts",
+            "https://www.patreon.com/cw/Artist_Name/membership?l=en#tiers")) {
+            assertEquals(url, "Artist_Name", PawchiveSearchPolicy.registrationName(url, patreon))
             assertNull(url, PawchiveSearchPolicy.registrationName(url))
         }
         assertNull(PawchiveSearchPolicy.registrationName("https://artist.fanbox.cc", patreon))
@@ -20,11 +22,27 @@ class PawchiveSearchPolicyTest {
     @Test fun `patreon rejects reserved numeric user posts and deceptive destinations`() {
         for (url in listOf("https://patreon.com/user?u=123", "https://patreon.com/posts/title-123",
             "https://patreon.com/login", "https://patreon.com/12345", "https://patreon.com/c/",
+            "https://patreon.com/cw/", "https://patreon.com/cw", "https://patreon.com/cw/user?u=123",
             "https://patreon.com.evil.test/artist", "https://evil.patreon.com/artist",
             "https://patreon.com@evil.test/artist", "https://user@patreon.com/artist",
             "https://patreon.com:8080/artist", "javascript:patreon.com/artist")) {
             assertNull(url, PawchiveSearchPolicy.registrationName(url, patreon))
         }
+    }
+
+    @Test fun `patreon never offers pixiv display name as username query`() {
+        assertNull(PawchiveSearchPolicy.usernameQuery("Pixiv Display Name", patreon))
+        assertEquals("Pixiv Display Name", PawchiveSearchPolicy.usernameQuery("Pixiv Display Name", PawchiveSearchPolicy.Service.FANBOX))
+        assertNull(PawchiveSearchPolicy.usernameQuery(" ", PawchiveSearchPolicy.Service.FANBOX))
+        assertNull(PawchiveSearchPolicy.usernameQuery(null, patreon))
+    }
+
+    @Test fun `canonical patreon slugs preserve spelling and deduplicate case insensitive`() {
+        val sources = listOf("https://www.patreon.com/cw/TheChainMan1/membership?l=en",
+            "https://patreon.com/c/thechainman1", "https://patreon.com/TheChainMan1/posts")
+        assertEquals(listOf("TheChainMan1"), PawchiveSearchPolicy.registrationNamesFromSources(sources, patreon))
+        assertEquals("https://pawchive.pw/artists?service=patreon&q=TheChainMan1",
+            PawchiveSearchPolicy.searchUrl(PawchiveSearchPolicy.registrationNamesFromSources(sources, patreon).single(), patreon))
     }
 
     @Test fun `patreon html and wrapped links deduplicate without mixing services`() {
