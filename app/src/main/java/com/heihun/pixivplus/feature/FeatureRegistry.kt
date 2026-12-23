@@ -65,6 +65,7 @@ object FeatureRegistry {
         watchedKeys.add(ConfigKeys.UGOIRA_AUTO_ENABLED)
         watchedKeys.add(ConfigKeys.UGOIRA_AUTO_WIFI)
         watchedKeys.add(ConfigKeys.UGOIRA_AUTO_MOBILE)
+        watchedKeys.add(ConfigKeys.UGOIRA_PRELOAD)
         watchedKeys.add(ConfigKeys.CAPTION_COLLAPSE_ENABLED)
         watchedKeys.add(ConfigKeys.CAPTION_COLLAPSE_POSITION)
         watchedKeys.add(ConfigKeys.CAPTION_COLLAPSE_LINES)

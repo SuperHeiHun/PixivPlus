@@ -88,6 +88,8 @@ internal object SettingsText {
     val UGOIRA_WIFI = Text("settings.ugoira_wifi")
     val UGOIRA_MOBILE = Text("settings.ugoira_mobile")
     val UGOIRA_NETWORK_HINT = Text("settings.ugoira_network_hint")
+    val UGOIRA_PRELOAD = Text("settings.ugoira_preload")
+    val UGOIRA_PRELOAD_HINT = Text("settings.ugoira_preload_hint")
     val AUTHOR_PROFILE_HINT = Text("settings.author_profile_hint")
     val CAPTION_COLLAPSE = Text("settings.caption_collapse")
     val CAPTION_COLLAPSE_HINT = Text("settings.caption_collapse_hint")

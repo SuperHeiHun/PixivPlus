@@ -21,6 +21,9 @@ internal object ImageViewerSettingsDialog {
         content.addView(UiKit.divider(activity, 16, 16))
         content.addView(UiKit.switchRow(activity, S.UGOIRA_MOBILE(), S.UGOIRA_NETWORK_HINT(),
             store.get(ConfigKeys.UGOIRA_AUTO_MOBILE)) { store.put(ConfigKeys.UGOIRA_AUTO_MOBILE, it) })
+        content.addView(UiKit.divider(activity, 16, 16))
+        content.addView(UiKit.switchRow(activity, S.UGOIRA_PRELOAD(), S.UGOIRA_PRELOAD_HINT(),
+            store.get(ConfigKeys.UGOIRA_PRELOAD)) { store.put(ConfigKeys.UGOIRA_PRELOAD, it) })
     }
 
     private fun show(activity: Activity, title: String, build: (LinearLayout) -> Unit) {

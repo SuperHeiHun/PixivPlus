@@ -218,7 +218,8 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
                 if (id <= 0 || current !in works.indices) return false
                 return (maxOf(0, current - 1)..minOf(works.lastIndex, current + 1)).any { index ->
                     val work = works[index] ?: return@any false
-                    UgoiraPreviewPolicy.loadTarget(current, index, works.size) &&
+                    (index == current || store.get(ConfigKeys.UGOIRA_PRELOAD)) &&
+                        UgoiraPreviewPolicy.loadTarget(current, index, works.size) &&
                         R.invoke(work, R.findMethod(work.javaClass, "getId")) == id
                 }
             }

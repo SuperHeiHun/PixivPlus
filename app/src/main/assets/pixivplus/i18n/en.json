@@ -1,4 +1,6 @@
 {
+  "settings.ugoira_preload": "Preload adjacent animations",
+  "settings.ugoira_preload_hint": "Off by default. Preload one artwork on each side using auto-load and network settings. Only the visible page plays.",
   "version": 1,
   "locale": "en",
   "name": "English",
