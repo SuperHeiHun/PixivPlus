@@ -680,8 +680,16 @@ object SettingsPanelBuilder {
             S.FILTER_METRICS_SEARCH_ONLY_HINT(), configValue(ConfigKeys.FILTER_METRICS_SEARCH_ONLY)) { checked ->
                 putConfig(ConfigKeys.FILTER_METRICS_SEARCH_ONLY, checked)
             })
+        val pagingHint = android.text.SpannableString(S.FILTER_SEARCH_AUTO_PAGING_HINT())
+        val warningStart = pagingHint.toString().indexOf(S.SEARCH_PAGING_WARNING())
+        if (warningStart >= 0) {
+            pagingHint.setSpan(android.text.style.ForegroundColorSpan(UiKit.colors(activity).error),
+                warningStart, warningStart + S.SEARCH_PAGING_WARNING().length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            pagingHint.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                warningStart, warningStart + S.SEARCH_PAGING_WARNING().length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         addRow(card, UiKit.switchRow(activity, S.FILTER_SEARCH_AUTO_PAGING(),
-            S.FILTER_SEARCH_AUTO_PAGING_HINT(), configValue(ConfigKeys.FILTER_SEARCH_AUTO_PAGING)) { checked ->
+            pagingHint, configValue(ConfigKeys.FILTER_SEARCH_AUTO_PAGING)) { checked ->
                 putConfig(ConfigKeys.FILTER_SEARCH_AUTO_PAGING, checked)
             })
         val searchRateUnit = configText(ConfigKeys.FILTER_SEARCH_RATE_UNIT)

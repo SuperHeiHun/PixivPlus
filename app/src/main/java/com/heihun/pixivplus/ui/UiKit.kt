@@ -156,7 +156,7 @@ object UiKit {
     fun switchRow(
         context: Context,
         title: String,
-        subtitle: String?,
+        subtitle: CharSequence?,
         checked: Boolean,
         actionLabel: String? = null,
         onAction: ((TextView) -> Unit)? = null,
@@ -771,7 +771,7 @@ object UiKit {
         return (color and 0x00FFFFFF) or ((alpha.coerceIn(0, 255)) shl 24)
     }
 
-    private fun bodyText(context: Context, text: String, sizeSp: Float, color: Int): TextView {
+    private fun bodyText(context: Context, text: CharSequence, sizeSp: Float, color: Int): TextView {
         return TextView(context).apply {
             this.text = text
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)

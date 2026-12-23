@@ -94,6 +94,7 @@ internal object SettingsText {
     val UGOIRA_CACHE_HINT = Text("settings.ugoira_cache_hint")
     val UGOIRA_CACHE_MINUTES = Text("settings.ugoira_cache_minutes")
     val UGOIRA_CACHE_DURATION_HINT = Text("settings.ugoira_cache_duration_hint")
+    val SEARCH_PAGING_WARNING = Text("settings.search_paging_warning")
     val AUTHOR_PROFILE_HINT = Text("settings.author_profile_hint")
     val CAPTION_COLLAPSE = Text("settings.caption_collapse")
     val CAPTION_COLLAPSE_HINT = Text("settings.caption_collapse_hint")
