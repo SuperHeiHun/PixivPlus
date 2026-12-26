@@ -7,11 +7,14 @@ internal object AuthorBlacklistEntryPolicy {
     const val ACTION = "com.heihun.pixivplus.action.AUTHOR_BLACKLIST"
     const val EXTRA = "pixivplus_author_blacklist_activity"
     const val MARKER = "author-blacklist-v1"
+    const val IMAGE_ACTION = "com.heihun.pixivplus.action.IMAGE_TRANSLATION"
+    const val IMAGE_MARKER = "image-translation-v1"
+    const val IMAGE_EXTRA = "pixivplus_image_translation_activity"
 
     fun matches(className: String?, componentPackage: String?, componentClass: String?,
-        action: String?, marker: () -> String?, hasData: Boolean, hasSelector: Boolean): Boolean =
+        action: String?, marker: () -> String?, hasData: Boolean, hasSelector: Boolean, image: Boolean = false): Boolean =
         className == STUB && componentPackage == HOST && componentClass == STUB &&
-            action == ACTION && !hasData && !hasSelector &&
+            action == (if (image) IMAGE_ACTION else ACTION) && !hasData && !hasSelector &&
             // Intent extras 可能含宿主自定义 Parcelable；普通页面绝不能提前触发反序列化。
-            try { marker() == MARKER } catch (_: Exception) { false }
+            try { marker() == (if (image) IMAGE_MARKER else MARKER) } catch (_: Exception) { false }
 }

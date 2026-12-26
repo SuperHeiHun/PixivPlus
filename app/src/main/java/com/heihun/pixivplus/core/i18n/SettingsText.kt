@@ -1,6 +1,10 @@
 package com.heihun.pixivplus.core.i18n
 
 internal object SettingsText {
+    val IMAGE_TRANSLATE_HOLD = Text("settings.image_translate_hold")
+    val IMAGE_TRANSLATE_MENU = Text("settings.image_translate_menu")
+    val IMAGE_TRANSLATE_HINT = Text("settings.image_translate_hint")
+    val IMAGE_TRANSLATE_SETTINGS = Text("settings.image_translate_settings")
     val MENU_ORDER = Text("settings.menu_order")
     val MENU_ORDER_HINT = Text("settings.menu_order_hint")
     val MENU_ORDER_CONFIG = Text("settings.menu_order_config")

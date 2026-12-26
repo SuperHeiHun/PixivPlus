@@ -78,9 +78,6 @@ internal object TranslationSettingsDialog {
         }
         refreshSegments()
         content.addView(segments)
-        content.addView(UiKit.tonalButton(activity, com.heihun.pixivplus.core.i18n.WorkText.IMAGE_TRANSLATE()).apply {
-            setOnClickListener { OcrSettingsDialog.show(activity) }
-        })
         Translator.TARGETS.forEach { target ->
             languages.addView(RadioButton(activity).apply {
                 id = android.view.View.generateViewId()

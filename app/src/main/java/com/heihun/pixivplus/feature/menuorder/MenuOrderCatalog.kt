@@ -42,8 +42,6 @@ internal object MenuOrderCatalog {
 
     fun items(page: MenuPage): List<Item> = when (page) {
         MenuPage.ILLUST -> work + block + caption + listOf(
-            Item("plp_translate_image", 0x00f30004) { W.IMAGE_TRANSLATE() },
-            Item("plp_manga_tools", 0x00f30005) { W.MANGA_TOOLS() },
             Item("plp_save_original", 0x00f40001) { W.SAVE_ORIGINAL_IMAGES() },
             Item("plp_save_animation", 0x00f40002) { W.SAVE_GIF() },
             Item("plp_reconnect", 0x00f50001) { W.RECONNECT_NETWORK() }, pawchive, copy)

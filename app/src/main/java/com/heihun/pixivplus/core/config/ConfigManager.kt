@@ -34,6 +34,12 @@ class ConfigManager(private val prefs: SharedPreferences) : ConfigStore {
 
     init {
         try {
+            if (!prefs.contains(ConfigKeys.IMAGE_TRANSLATE_MENU.name) &&
+                !prefs.contains(ConfigKeys.IMAGE_TRANSLATE_HOLD.name)) {
+                val enabled = get(ConfigKeys.TRANSLATE_ENABLED).toString()
+                prefs.edit().putString(ConfigKeys.IMAGE_TRANSLATE_MENU.name, enabled)
+                    .putString(ConfigKeys.IMAGE_TRANSLATE_HOLD.name, enabled).apply()
+            }
             prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
         } catch (t: Throwable) {
             ModuleLog.w("Config", "register listener failed", t)

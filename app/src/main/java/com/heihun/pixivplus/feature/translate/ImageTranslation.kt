@@ -16,7 +16,6 @@ import com.heihun.pixivplus.core.imagetranslate.JapaneseModels
 import com.heihun.pixivplus.core.task.TaskHandle
 import com.heihun.pixivplus.core.task.TaskKind
 import com.heihun.pixivplus.core.task.TaskManager
-import com.heihun.pixivplus.core.util.DetailPagerResolver
 import com.heihun.pixivplus.core.imagetranslate.MangaPage
 import com.heihun.pixivplus.core.i18n.CommonText as C
 import com.heihun.pixivplus.ui.panel.ChoiceDialog
@@ -55,13 +54,15 @@ internal object ImageTranslation {
         return null
     }
 
-    private fun current(activity: Activity): ImageView? {
+    fun enabled(): Boolean = ConfigStoreRegistry.store.run {
+        get(ConfigKeys.IMAGE_TRANSLATE_HOLD) || get(ConfigKeys.IMAGE_TRANSLATE_MENU)
+    }
+
+    fun current(activity: Activity): ImageView? {
+        if (activity.javaClass.name != FULLSCREEN) return null
         val root = activity.window.decorView
-        val fullscreen = activity.javaClass.name == FULLSCREEN
-        fun id(name: String) = activity.resources.getIdentifier(name, "id", "jp.pxv.android")
-        val imageId = id(if (fullscreen) "photo_view" else "image_view")
-        val restricted = id("illust_detail_restricted_view")
-        if (imageId == 0 || (!fullscreen && restricted == 0)) return null
+        val imageId = activity.resources.getIdentifier("photo_view", "id", "jp.pxv.android")
+        if (imageId == 0) return null
         val rect = Rect()
         var candidate: ImageView? = null
         var best = 0
@@ -70,7 +71,6 @@ internal object ImageTranslation {
             if (view is ViewGroup) {
                 for (i in 0 until view.childCount) visit(view.getChildAt(i))
             } else if (view is ImageView && view.id == imageId && bitmapOf(view.drawable) != null) {
-                if (!fullscreen && (view.parent as? ViewGroup)?.findViewById<View>(restricted)?.visibility != View.GONE) return
                 val area = rect.width() * rect.height()
                 if (area > best) { best = area; candidate = view }
             }
@@ -141,14 +141,6 @@ internal object ImageTranslation {
             if (active.prefetching && !active.canPrefetch()) background?.let { TaskManager.cancel(it.record.id) }
             if (active.automatic && !batch && layer == null && task == null && attempted !== image.drawable)
                 submit(activity, image, active)
-        } else if (image == null && session != null) {
-            // A new page may still be loading. Keep the reader session across empty frames,
-            // but stop work if the detail pager moved to another artwork or a mask is shown.
-            val id = DetailPagerResolver.currentIllustId(activity)
-            val maskId = activity.resources.getIdentifier("illust_detail_restricted_view", "id", "jp.pxv.android")
-            val masked = maskId != 0 && activity.findViewById<View>(maskId)?.getGlobalVisibleRect(Rect()) == true &&
-                activity.findViewById<View>(maskId)?.isShown == true
-            if (masked || (id != null && id != session?.work?.id)) clear()
         }
         return when {
             task != null -> W.IMAGE_CANCEL()
@@ -159,8 +151,7 @@ internal object ImageTranslation {
     }
 
     fun click(activity: Activity) {
-        val store = ConfigStoreRegistry.store
-        if (!store.get(ConfigKeys.TRANSLATE_ENABLED)) return
+        if (!enabled() || activity.javaClass.name != FULLSCREEN) return
         if (!requireModels(activity)) return
         if (task != null) return clear()
         val image = current(activity) ?: return message(activity, W.IMAGE_NOT_READY())
@@ -187,7 +178,7 @@ internal object ImageTranslation {
                 task = null
                 pending = null
                 if (activity.isFinishing || activity.isDestroyed || handle.token.isCancelled ||
-                    !ConfigStoreRegistry.store.get(ConfigKeys.TRANSLATE_ENABLED) || image.drawable !== drawable ||
+                    !enabled() || image.drawable !== drawable ||
                     current(activity) !== image || source(activity, image).version != active.work.urls[index]) return@runOnUiThread
                 val page = result.getOrNull() ?: return@runOnUiThread message(activity,
                     if (result.exceptionOrNull()?.message == W.TRANSLATION_REQUEST_FAILED()) W.TRANSLATION_REQUEST_FAILED() else W.OCR_FAILURE())
@@ -211,13 +202,14 @@ internal object ImageTranslation {
     }
 
     fun tools(activity: Activity) {
-        if (!ConfigStoreRegistry.store.get(ConfigKeys.TRANSLATE_ENABLED) || !requireModels(activity)) return
+        if (!enabled() || activity.javaClass.name != FULLSCREEN || !requireModels(activity)) return
         val image = current(activity) ?: return message(activity, W.IMAGE_NOT_READY())
         val drawable = image.drawable ?: return message(activity, W.IMAGE_NOT_READY())
         val bitmap = bitmapOf(drawable) ?: return message(activity, W.IMAGE_NOT_READY())
         val work = source(activity, image)
         val active = reader(activity, work)
         val actions = linkedMapOf<String, () -> Unit>()
+        if (task == null) actions[title(activity)] = { click(activity) }
         if (task != null) actions[W.IMAGE_CANCEL()] = { clear() }
         if (active.automatic) actions[W.MANGA_STOP()] = {
             active.automatic = false
@@ -246,7 +238,6 @@ internal object ImageTranslation {
                 confirm(W.MANGA_ALL()) { runBatch(activity, active, false) }
                 confirm(W.MANGA_SAVE_ALL()) { runBatch(activity, active, true) }
             }
-            if (page == null) actions[W.IMAGE_TRANSLATE()] = { click(activity) }
         }
         ChoiceDialog.show(activity, W.MANGA_TOOLS(), actions.keys.toList(), -1) { i ->
             if (session === active && current(activity)?.drawable === drawable) actions.values.elementAt(i).invoke()

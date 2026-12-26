@@ -78,14 +78,15 @@ class AuthorBlacklistActivity : Activity() {
                 XposedBridge.hookMethod(create, object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val intent = param.args[2] as? Intent ?: return
+                        val image = intent.action == Entry.IMAGE_ACTION
                         if (!Entry.matches(param.args[1] as? String, intent.component?.packageName,
                                 intent.component?.className, intent.action, {
                                     intent.setExtrasClassLoader(host.classLoader)
-                                    intent.getStringExtra(Entry.EXTRA)
+                                    intent.getStringExtra(if (image) Entry.IMAGE_EXTRA else Entry.EXTRA)
                                 },
-                                intent.data != null, intent.selector != null)) return
+                                intent.data != null, intent.selector != null, image)) return
                         // 不让宿主 ClassLoader 解析模块类，也不运行原壳的 onCreate/业务逻辑。
-                        param.result = AuthorBlacklistActivity()
+                        param.result = if (image) ImageTranslationActivity() else AuthorBlacklistActivity()
                     }
                 })
                 installed = true
@@ -95,12 +96,13 @@ class AuthorBlacklistActivity : Activity() {
             }
         }
 
-        fun open(activity: Activity): Boolean {
+        fun open(activity: Activity, image: Boolean = false): Boolean {
             if (!installed || !ForegroundActivityTracker.isResumed(activity)) return false
             return try {
                 // 保留普通 Activity 返回栈，不使用 NEW_TASK/CLEAR_TOP，也不关闭来源设置面板。
-                activity.startActivity(Intent(Entry.ACTION).setClassName(Host.PACKAGE, Entry.STUB)
-                    .putExtra(Entry.EXTRA, Entry.MARKER))
+                val intent = if (image) Intent(Entry.IMAGE_ACTION).putExtra(Entry.IMAGE_EXTRA, Entry.IMAGE_MARKER)
+                    else Intent(Entry.ACTION).putExtra(Entry.EXTRA, Entry.MARKER)
+                activity.startActivity(intent.setClassName(Host.PACKAGE, Entry.STUB))
                 true
             } catch (t: Exception) {
                 ModuleLog.w("AuthorBlacklist", "standalone activity launch failed", t)

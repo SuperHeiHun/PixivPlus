@@ -1,6 +1,7 @@
 package com.heihun.pixivplus.ui.panel
 
 import android.app.Activity
+import com.heihun.pixivplus.core.i18n.SettingsText as S
 import android.widget.Toast
 import com.heihun.pixivplus.core.i18n.CommonText as C
 import com.heihun.pixivplus.core.i18n.WorkText as W
@@ -17,18 +18,43 @@ internal object OcrSettingsDialog {
     private val busy = AtomicBoolean()
 
     fun show(activity: Activity) {
-        val root = File(activity.noBackupFilesDir, "pixivplus-ocr")
+        if (com.heihun.pixivplus.ui.AuthorBlacklistActivity.open(activity, image = true)) return
         val dialog = UiKit.dialog(activity)
         val surface = UiKit.dialogSurface(activity)
         val cancel = AtomicBoolean()
-        surface.addView(UiKit.dialogHeader(activity, W.IMAGE_TRANSLATE(), null) {
+        surface.addView(UiKit.dialogHeader(activity, S.IMAGE_TRANSLATE_SETTINGS(), null) {
             UiKit.dismissAnimated(dialog, surface)
         })
+        surface.addView(UiKit.maxHeightScroll(activity, 440).apply { addView(content(activity, cancel)) })
+        dialog.setOnDismissListener { cancel.set(true) }
+        dialog.setContentView(surface)
+        dialog.show()
+        UiKit.applyDialogWidth(dialog, 0.92f, 520)
+        UiKit.animateDialogIn(surface)
+    }
+
+    fun content(activity: Activity, cancel: AtomicBoolean): android.widget.LinearLayout {
+        val root = File(activity.noBackupFilesDir, "pixivplus-ocr")
         val content = android.widget.LinearLayout(activity).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             val pad = UiKit.dp(activity, 16)
             setPadding(pad, 0, pad, pad)
         }
+        val store = ConfigStoreRegistry.store
+        content.addView(UiKit.paragraph(activity, S.IMAGE_TRANSLATE_HINT()))
+        val card = UiKit.card(activity)
+        card.addView(UiKit.switchRow(activity, S.IMAGE_TRANSLATE_HOLD(), null, store.get(ConfigKeys.IMAGE_TRANSLATE_HOLD)) {
+            store.put(ConfigKeys.IMAGE_TRANSLATE_HOLD, it)
+        })
+        card.addView(UiKit.divider(activity, 16, 16))
+        card.addView(UiKit.switchRow(activity, S.IMAGE_TRANSLATE_MENU(), null, store.get(ConfigKeys.IMAGE_TRANSLATE_MENU)) {
+            store.put(ConfigKeys.IMAGE_TRANSLATE_MENU, it)
+        })
+        card.addView(UiKit.divider(activity, 16, 16))
+        card.addView(UiKit.menuRow(activity, S.TRANSLATE_PROVIDER(), S.TRANSLATE_TARGET()) {
+            TranslationSettingsDialog.show(activity) {}
+        })
+        content.addView(card)
         content.addView(UiKit.paragraph(activity, W.OCR_HINT()))
         val action = UiKit.filledButton(activity, W.OCR_DOWNLOAD())
         val remove = UiKit.dangerTextButton(activity, W.OCR_REMOVE())
@@ -68,7 +94,7 @@ internal object OcrSettingsDialog {
                 busy.set(false)
                 activity.runOnUiThread {
                     running = false
-                    if (!dialog.isShowing) return@runOnUiThread
+                    if (!content.isAttachedToWindow) return@runOnUiThread
                     refresh()
                     if (result.isFailure) Toast.makeText(activity,
                         if (cancel.get()) C.CANCELLED() else W.OCR_DOWNLOAD_FAILED(), Toast.LENGTH_LONG).show()
@@ -80,7 +106,6 @@ internal object OcrSettingsDialog {
         refresh()
         content.addView(action)
         content.addView(remove)
-        val store = ConfigStoreRegistry.store
         content.addView(UiKit.switchRow(activity, W.MANGA_PREFETCH(), null, store.get(ConfigKeys.MANGA_PREFETCH)) {
             store.put(ConfigKeys.MANGA_PREFETCH, it)
         })
@@ -99,15 +124,10 @@ internal object OcrSettingsDialog {
             thread(name = "plp-manga-clear") {
                 val cleared = MangaCache(File(activity.cacheDir, "pixivplus-manga")).clear()
                 activity.runOnUiThread {
-                    if (dialog.isShowing) Toast.makeText(activity, if (cleared) C.CLEARED() else C.UNKNOWN_ERROR(), Toast.LENGTH_SHORT).show()
+                    if (content.isAttachedToWindow) Toast.makeText(activity, if (cleared) C.CLEARED() else C.UNKNOWN_ERROR(), Toast.LENGTH_SHORT).show()
                 }
             }
         })
-        surface.addView(UiKit.maxHeightScroll(activity, 440).apply { addView(content) })
-        dialog.setOnDismissListener { cancel.set(true) }
-        dialog.setContentView(surface)
-        dialog.show()
-        UiKit.applyDialogWidth(dialog, 0.92f, 520)
-        UiKit.animateDialogIn(surface)
+        return content
     }
 }

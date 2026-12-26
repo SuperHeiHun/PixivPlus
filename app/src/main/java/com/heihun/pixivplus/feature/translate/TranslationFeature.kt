@@ -91,6 +91,7 @@ class TranslationFeature : ConfigurableFeature(
 
     @Volatile
     private var currentActivity: Activity? = null
+    private val hold = PreviewHold { currentActivity }
 
     private val hookedMethods = Collections.newSetFromMap(ConcurrentHashMap<Method, Boolean>())
 
@@ -101,7 +102,7 @@ class TranslationFeature : ConfigurableFeature(
     }
 
     override fun hook(host: Host) {
-        runCatching { MangaSource.install(host) }.onFailure { ModuleLog.w(displayName, "image binding unavailable", it) }
+        runCatching { hold.install(host) }.onFailure { ModuleLog.w(displayName, "preview gesture unavailable", it) }
         MenuHooks.installClickHook(host, hookedMethods, displayName) { item ->
             when (item.itemId) {
                 ImageTranslation.TOOLS -> {
@@ -141,19 +142,27 @@ class TranslationFeature : ConfigurableFeature(
         override fun run() {
             val activity = currentActivity ?: return
             try {
-                if (!isEnabled(ConfigStoreRegistry.store)) {
-                    ImageTranslation.clear()
-                } else {
+                val preview = activity.javaClass.name == ImageTranslation.FULLSCREEN
+                if (preview) {
+                    val enabled = ImageTranslation.enabled()
+                    if (!enabled) ImageTranslation.clear()
+                    val title = if (enabled) ImageTranslation.title(activity) else null
+                    val showMenu = ConfigStoreRegistry.store.get(ConfigKeys.IMAGE_TRANSLATE_MENU)
+                    for (toolbar in MenuHooks.findToolbars(activity.window.decorView)) {
+                        val menu = MenuHooks.readMenu(toolbar) ?: continue
+                        if (showMenu && title != null) {
+                            MenuHooks.ensureItem(menu, ImageTranslation.ID, FeatureMenuOrder.TRANSLATE_IMAGE, title)
+                            MenuHooks.ensureItem(menu, ImageTranslation.TOOLS, FeatureMenuOrder.TRANSLATE_IMAGE + 1, W.MANGA_TOOLS())
+                        } else {
+                            menu.removeItem(ImageTranslation.ID)
+                            menu.removeItem(ImageTranslation.TOOLS)
+                        }
+                    }
+                } else if (isEnabled(ConfigStoreRegistry.store)) {
                     val novel = activity.javaClass.name == NOVEL_TEXT_ACTIVITY
                     for (toolbar in MenuHooks.findToolbars(activity.window?.decorView ?: return)) {
                         val menu = MenuHooks.readMenu(toolbar) ?: continue
-                        var changed = activity.javaClass.name != ImageTranslation.FULLSCREEN &&
-                            MenuHooks.ensureItem(menu, ID_TRANSLATE_CAPTION, FeatureMenuOrder.TRANSLATE_CAPTION, W.TRANSLATE_CAPTION())
-                        if (!novel) {
-                            val title = ImageTranslation.title(activity)
-                            changed = MenuHooks.ensureItem(menu, ImageTranslation.ID, FeatureMenuOrder.TRANSLATE_IMAGE, title) || changed
-                            changed = MenuHooks.ensureItem(menu, ImageTranslation.TOOLS, FeatureMenuOrder.TRANSLATE_IMAGE + 1, W.MANGA_TOOLS()) || changed
-                        }
+                        var changed = MenuHooks.ensureItem(menu, ID_TRANSLATE_CAPTION, FeatureMenuOrder.TRANSLATE_CAPTION, W.TRANSLATE_CAPTION())
                         if (novel) {
                             changed = MenuHooks.ensureItem(menu, ID_TRANSLATE_NOVEL, FeatureMenuOrder.TRANSLATE_NOVEL, W.TRANSLATE_NOVEL()) || changed
                             changed = MenuHooks.ensureItem(menu, ID_RESTORE_NOVEL, FeatureMenuOrder.RESTORE_NOVEL, W.SHOW_ORIGINAL()) || changed
@@ -192,6 +201,7 @@ class TranslationFeature : ConfigurableFeature(
                     if (activity.javaClass.name !in DETAIL_ACTIVITIES) return
                     activity.window?.decorView?.removeCallbacks(pollTask)
                     if (currentActivity === activity) {
+                        hold.cancel()
                         ImageTranslation.clear()
                         currentActivity = null
                     }

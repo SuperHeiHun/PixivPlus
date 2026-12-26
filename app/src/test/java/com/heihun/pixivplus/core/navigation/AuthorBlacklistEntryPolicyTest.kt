@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AuthorBlacklistEntryPolicyTest {
+    @Test fun imageActivityRequiresItsOwnActionAndMarker() {
+        val p = AuthorBlacklistEntryPolicy
+        fun image(action: String, marker: String) = p.matches(p.STUB, p.HOST, p.STUB, action,
+            { marker }, false, false, image = true)
+        org.junit.Assert.assertTrue(image(p.IMAGE_ACTION, p.IMAGE_MARKER))
+        org.junit.Assert.assertFalse(image(p.ACTION, p.IMAGE_MARKER))
+        org.junit.Assert.assertFalse(image(p.IMAGE_ACTION, p.MARKER))
+    }
     private fun accepts(className: String? = AuthorBlacklistEntryPolicy.STUB,
         componentPackage: String? = AuthorBlacklistEntryPolicy.HOST,
         componentClass: String? = AuthorBlacklistEntryPolicy.STUB,

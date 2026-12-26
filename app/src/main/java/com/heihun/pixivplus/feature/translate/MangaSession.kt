@@ -35,7 +35,7 @@ internal class MangaSession(private val context: Context, val work: MangaSource)
 
     fun page(index: Int, bitmap: (() -> Bitmap)? = null): MangaPage {
         TaskExecution.check()
-        check(store.get(K.TRANSLATE_ENABLED))
+        check(store.get(K.IMAGE_TRANSLATE_HOLD) || store.get(K.IMAGE_TRANSLATE_MENU))
         processing = index
         val url = work.urls[index]
         val contextText = previous.getOrPut(index) { endings[index - 1].orEmpty() }

@@ -255,6 +255,9 @@ object SettingsPanelBuilder {
         addMenuRow(features, activity, S.HISTORY(), historySummary(), Screen.HISTORY, open)
         addMenuRow(features, activity, S.NOVEL_SAVE(), novelSaveSummary(), Screen.NOVEL_SAVE, open)
         addMenuRow(features, activity, S.ILLUST_SAVE(), if (configValue(ConfigKeys.ILLUST_SAVE_ENABLED)) S.ORIGINAL_FORMATS() else C.DISABLED(), Screen.ILLUST_SAVE, open)
+        addRow(features, UiKit.menuRow(activity, S.IMAGE_TRANSLATE_SETTINGS(), S.IMAGE_TRANSLATE_HINT()) {
+            OcrSettingsDialog.show(activity)
+        })
         addMenuRow(features, activity, S.TASKS(), S.TASKS_HINT(), Screen.TASKS, open)
         addMenuRow(features, activity, Slim.TITLE(), SlimPanel.summary(), Screen.SLIM, open)
         body.addView(features)
