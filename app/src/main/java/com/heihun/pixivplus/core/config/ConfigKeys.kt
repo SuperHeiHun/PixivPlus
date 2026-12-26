@@ -118,6 +118,7 @@ object ConfigKeys {
     val IMAGE_TRANSLATE_HOLD = ConfigKey("image_translate_hold", false, { it.toString() }, { it.toBoolean() })
     val IMAGE_TRANSLATE_MENU = ConfigKey("image_translate_menu", false, { it.toString() }, { it.toBoolean() })
     val MANGA_PREFETCH = ConfigKey("manga_prefetch", false, { it.toString() }, { it.toBoolean() })
+    val MANGA_NAR = ConfigKey("manga_nar", false, { it.toString() }, { it.toBoolean() })
     val MANGA_SERVER = ConfigKey("manga_server", "", { it }, String::trim)
     val MANGA_TOKEN = ConfigKey("manga_token", "", { it }, String::trim)
     val MANGA_GRANT = ConfigKey("manga_grant", "", { it }, { it })

@@ -11,7 +11,7 @@ internal data class Region(val box: Rect, val text: String, val confidence: Floa
 internal object ImageOcr {
     private fun Rect.areaBox() = VerticalText.Box(left, top, right, bottom)
 
-    private fun supplement(api: TessBaseAPI, bitmap: Bitmap, regions: MutableList<Region>) {
+    private fun supplement(api: TessBaseAPI, bitmap: Bitmap, regions: MutableList<Region>, retry: MutableList<Rect>) {
         val w = bitmap.width; val h = bitmap.height
         val pixels = IntArray(w * h)
         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
@@ -19,6 +19,7 @@ internal object ImageOcr {
         api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK_VERT_TEXT)
         for (box in columns.filter { col -> regions.none { col.duplicates(it.box.areaBox()) } }.take(16)) {
             TaskExecution.check()
+            retry.add(Rect(box.l, box.t, box.r, box.b))
             val scale = minOf(3, 1200 / box.h, 96 / box.w).coerceAtLeast(1)
             val crop = Bitmap.createBitmap(bitmap, box.l, box.t, box.w, box.h)
             val enlarged = Bitmap.createScaledBitmap(crop, box.w * scale, box.h * scale, true)
@@ -36,10 +37,11 @@ internal object ImageOcr {
         }
     }
 
-    fun recognize(root: File, bitmap: Bitmap, version: String): List<Region> {
+    fun recognize(root: File, bitmap: Bitmap, version: String, nar: Boolean, onFallbackFailure: () -> Unit): List<Region> {
         check(JapaneseModels.verify(root, version))
         val directory = JapaneseModels.directory(root, version)
         val regions = mutableListOf<Region>()
+        val retry = mutableListOf<Rect>()
         for (language in listOf("jpn_vert", "jpn")) {
             TaskExecution.check()
             val api = TessBaseAPI()
@@ -54,17 +56,30 @@ internal object ImageOcr {
                     do {
                         TaskExecution.check()
                         val confidence = iterator.confidence(level)
-                        if (confidence < 45f) continue
+                        if (confidence < 45f && !nar) continue
                         val text = iterator.getUTF8Text(level)?.replace("\n", "")?.trim() ?: continue
                         if (text.length !in 2..800 || text.none { it in 'ぁ'..'ヿ' || it in '一'..'鿿' }) continue
                         val box = iterator.getBoundingRect(level) ?: continue
                         if (!box.intersect(0, 0, bitmap.width, bitmap.height) || minOf(box.width(), box.height()) < 8) continue
                         if (box.width() * box.height() > bitmap.width * bitmap.height / 3) continue
+                        if (confidence < 65f && nar) retry.add(box)
+                        if (confidence < 45f) continue
                         regions.add(Region(box, text, confidence))
                     } while (iterator.next(level))
                 } finally { iterator.delete() }
-                if (language == "jpn_vert") supplement(api, bitmap, regions)
+                if (language == "jpn_vert") supplement(api, bitmap, regions, retry)
             } finally { api.recycle() }
+        }
+        if (nar) {
+            val candidates = mutableListOf<Rect>()
+            for (box in retry) {
+                if (regions.any { it.confidence >= 65f && it.box.areaBox().duplicates(box.areaBox()) }) continue
+                if (candidates.none { it.areaBox().duplicates(box.areaBox()) }) candidates.add(box)
+                if (candidates.size == 24) break
+            }
+            try { regions.addAll(NarOcr.retry(root, bitmap, candidates)) }
+            catch (_: Exception) { TaskExecution.check(); onFallbackFailure() }
+            catch (_: LinkageError) { TaskExecution.check(); onFallbackFailure() }
         }
         // Both passes may recognize the same bubble. Keep the more confident reading.
         val selected = mutableListOf<Region>()

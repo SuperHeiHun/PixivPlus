@@ -6,6 +6,7 @@ import android.widget.Toast
 import com.heihun.pixivplus.core.i18n.CommonText as C
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.imagetranslate.JapaneseModels
+import com.heihun.pixivplus.core.imagetranslate.NarModels
 import com.heihun.pixivplus.core.imagetranslate.ImageService
 import com.heihun.pixivplus.core.imagetranslate.MangaCache
 import com.heihun.pixivplus.core.config.ConfigKeys
@@ -66,11 +67,24 @@ internal object OcrSettingsDialog {
         })
         content.addView(card)
         content.addView(UiKit.paragraph(activity, W.OCR_HINT()))
-        val action = UiKit.filledButton(activity, W.OCR_DOWNLOAD())
-        val remove = UiKit.dangerTextButton(activity, W.OCR_REMOVE())
+        modelControls(activity, content, root, cancel, false)
+        content.addView(UiKit.switchRow(activity, W.NAR_TITLE(), W.NAR_HINT(), store.get(ConfigKeys.MANGA_NAR)) {
+            store.put(ConfigKeys.MANGA_NAR, it)
+        })
+        modelControls(activity, content, root, cancel, true)
+        addOptions(activity, content, remote, vision, ::refreshUploads)
+        return content
+    }
+
+    private fun modelControls(activity: Activity, content: android.widget.LinearLayout, root: File,
+                              cancel: AtomicBoolean, nar: Boolean) {
+        val action = UiKit.filledButton(activity, if (nar) W.NAR_DOWNLOAD() else W.OCR_DOWNLOAD())
+        val remove = UiKit.dangerTextButton(activity, if (nar) W.NAR_REMOVE() else W.OCR_REMOVE())
         fun refresh() {
-            val partial = JapaneseModels.hasFiles(root)
-            action.text = when (JapaneseModels.version(root)) {
+            val partial = if (nar) NarModels.present(root) else JapaneseModels.hasFiles(root)
+            action.text = if (nar) {
+                if (NarModels.ready(root)) W.NAR_INSTALLED() else W.NAR_DOWNLOAD()
+            } else when (JapaneseModels.version(root)) {
                 JapaneseModels.BEST -> W.OCR_INSTALLED()
                 JapaneseModels.FAST -> W.OCR_UPGRADE()
                 else -> if (partial) W.OCR_PARTIAL() else W.OCR_DOWNLOAD()
@@ -90,15 +104,18 @@ internal object OcrSettingsDialog {
             action.text = C.CANCEL()
             thread(name = "plp-models") {
                 val result = runCatching {
-                    if (delete) JapaneseModels.remove(root) else {
+                    if (delete) {
+                        if (nar) NarModels.remove(root) else JapaneseModels.remove(root)
+                    } else {
                         var last = -1
-                        JapaneseModels.download(root) { percent ->
+                        val progress = { percent: Int ->
                             check(!cancel.get())
                             if (percent != last) {
                                 last = percent
                                 activity.runOnUiThread { action.text = "${C.CANCEL()} · $percent%" }
                             }
                         }
+                        if (nar) NarModels.download(root, progress) else JapaneseModels.download(root, progress)
                     }
                 }
                 busy.set(false)
@@ -116,6 +133,11 @@ internal object OcrSettingsDialog {
         refresh()
         content.addView(action)
         content.addView(remove)
+    }
+
+    private fun addOptions(activity: Activity, content: android.widget.LinearLayout, remote: android.widget.TextView,
+                           vision: android.widget.TextView, refreshUploads: () -> Unit) {
+        val store = ConfigStoreRegistry.store
         content.addView(UiKit.sectionTitle(activity, W.MANGA_REMOTE()))
         content.addView(UiKit.paragraph(activity, W.MANGA_SETUP()))
         val token = UiKit.inputRow(activity, S.TRANSLATE_AI_API_KEY(), store.get(ConfigKeys.MANGA_TOKEN),
@@ -179,6 +201,5 @@ internal object OcrSettingsDialog {
                 }
             }
         })
-        return content
     }
 }

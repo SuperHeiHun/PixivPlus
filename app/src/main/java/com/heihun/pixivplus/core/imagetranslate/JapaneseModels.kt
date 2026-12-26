@@ -9,8 +9,8 @@ import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
 internal object JapaneseModels {
-    data class Model(val name: String, val size: Long, val digest: String) {
-        fun file(root: File) = File(root, "tessdata/$name.traineddata")
+    data class Model(val name: String, val size: Long, val digest: String, val path: String = "tessdata/$name.traineddata") {
+        fun file(root: File) = File(root, path)
     }
 
     private val legacy = listOf(
@@ -26,7 +26,7 @@ internal object JapaneseModels {
     const val FAST = "tessdata_fast:4.1.0"
     val downloadBytes = models.sumOf { it.size }
     // Include a possible interrupted upgrade and a full replacement in the disk budget.
-    val peakBytes = downloadBytes * 2 + legacy.sumOf { it.size }
+    val peakBytes = downloadBytes * 2 + legacy.sumOf { it.size } + NarModels.MAX_BYTES * 2
     init { check(peakBytes <= 200L * 1024 * 1024) }
 
     fun directory(root: File, version: String) = if (version == BEST) File(root, "best") else root
@@ -51,7 +51,7 @@ internal object JapaneseModels {
         }
     }
 
-    private fun hash(input: InputStream): String {
+    internal fun hash(input: InputStream): String {
         val sha = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(32768)
         while (true) {
