@@ -28,12 +28,14 @@ internal object OcrSettingsDialog {
         OcrMode.FAST_NAR -> W.OCR_FAST() + " + NAR"
     }
 
+    private fun OcrMode.option(root: File) = if (ready(root)) label() else "${label()} · ${W.OCR_REQUIRED()}"
+
     fun choose(activity: Activity, preview: Boolean, changed: () -> Unit) {
         val store = ConfigStoreRegistry.store
         val root = File(activity.noBackupFilesDir, "pixivplus-ocr")
         val modes = OcrMode.entries
         val selected = OcrMode.selected(root, store)
-        val options = modes.map { it.label() + if (it.ready(root)) "" else " · ${W.OCR_REQUIRED()}" }
+        val options = modes.map { it.option(root) }
         ChoiceDialog.show(activity, W.OCR_MODE(), options, modes.indexOf(selected), W.OCR_MODE_HINT()) { index ->
             val mode = modes[index]
             store.put(ConfigKeys.MANGA_OCR_MODE, mode.name)
@@ -93,7 +95,7 @@ internal object OcrSettingsDialog {
         val picker = UiKit.tonalButton(activity, "")
         fun refreshMode() {
             val mode = OcrMode.selected(root, store)
-            picker.text = mode.label() + if (mode.ready(root)) " ▾" else " · ${W.OCR_REQUIRED()} ▾"
+            picker.text = mode.option(root)
         }
         picker.setOnClickListener { choose(activity, false, ::refreshMode) }
         refreshMode()
@@ -232,7 +234,7 @@ internal object OcrSettingsDialog {
         })
         content.addView(UiKit.dangerButtonRow(activity, W.MANGA_CACHE()) {
             thread(name = "plp-manga-clear") {
-                val cleared = MangaCache(File(activity.cacheDir, "pixivplus-manga")).clear()
+                val cleared = MangaCache(File(activity.cacheDir, MangaCache.DIRECTORY)).clear()
                 activity.runOnUiThread {
                     if (content.isAttachedToWindow) Toast.makeText(activity, if (cleared) C.CLEARED() else C.UNKNOWN_ERROR(), Toast.LENGTH_SHORT).show()
                 }

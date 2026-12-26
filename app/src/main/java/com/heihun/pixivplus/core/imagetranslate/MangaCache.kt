@@ -12,6 +12,8 @@ import java.security.MessageDigest
 /** Private, disposable cache. File names never contain URLs, dialogue or provider credentials. */
 internal class MangaCache(private val dir: File) {
     companion object {
+        const val DIRECTORY = "pixivplus-manga"
+        fun <T> withCacheLock(action: () -> T) = synchronized(lock, action)
         const val TTL = 7L * 24 * 60 * 60 * 1000
         const val LIMIT = 256L * 1024 * 1024
         private val lock = Any()

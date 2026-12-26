@@ -4,9 +4,38 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import com.heihun.pixivplus.core.config.ConfigKey
+import com.heihun.pixivplus.core.config.ConfigKeys
+import com.heihun.pixivplus.core.config.ConfigStore
 
 class JapaneseModelsTest {
     @get:Rule val folder = TemporaryFolder()
+    @Test fun standaloneNarAndExplicitSelectionsSurviveModelChanges() {
+        val store = object : ConfigStore {
+            val data = mutableMapOf<String, String>()
+            override fun <T> get(key: ConfigKey<T>) = data[key.name]?.let(key.decode) ?: key.defaultValue
+            override fun <T> put(key: ConfigKey<T>, value: T) { data[key.name] = key.encode(value) }
+            override fun addListener(key: ConfigKey<*>, listener: (Any?) -> Unit) = Unit
+            override fun removeListener(listener: (Any?) -> Unit) = Unit
+        }
+        val root = folder.root
+        assertEquals(OcrMode.BEST, OcrMode.selected(root, store))
+        for (model in listOf(NarModels.graph, NarModels.vocab)) {
+            val file = model.file(root)
+            file.parentFile!!.mkdirs()
+            java.io.RandomAccessFile(file, "rw").use { it.setLength(model.size) }
+        }
+        assertEquals(OcrMode.NAR, OcrMode.selected(root, store))
+        assertTrue(OcrMode.NAR.ready(root))
+        assertFalse(OcrMode.BEST_NAR.ready(root))
+        for (mode in OcrMode.entries) {
+            store.put(ConfigKeys.MANGA_OCR_MODE, mode.name)
+            assertEquals(mode, OcrMode.selected(root, store))
+        }
+        NarModels.remove(root)
+        assertEquals(OcrMode.FAST_NAR, OcrMode.selected(root, store))
+        assertFalse(OcrMode.NAR.ready(root))
+    }
     @Test fun highAccuracyPairFitsStorageBudgetEvenDuringReplacement() {
         assertEquals(28_660_918L, JapaneseModels.downloadBytes)
         assertTrue(JapaneseModels.peakBytes <= 200L * 1024 * 1024)

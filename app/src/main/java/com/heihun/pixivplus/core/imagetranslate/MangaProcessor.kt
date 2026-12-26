@@ -15,7 +15,7 @@ import com.heihun.pixivplus.core.translate.TranslationProvider
 import java.io.File
 
 internal class MangaProcessor(private val context: Context, private val store: ConfigStore) {
-    private val cache = MangaCache(File(context.cacheDir, "pixivplus-manga"))
+    private val cache = MangaCache(File(context.cacheDir, MangaCache.DIRECTORY))
     private val root = File(context.noBackupFilesDir, "pixivplus-ocr")
     private val ai = store.get(K.TRANSLATE_PROVIDER) == TranslationProvider.OPENAI_CHAT
     private val settings = MangaCache.key(store.get(K.TRANSLATE_TARGET), store.get(K.TRANSLATE_PROVIDER),
