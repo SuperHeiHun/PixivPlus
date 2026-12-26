@@ -118,6 +118,8 @@ object ConfigKeys {
     val IMAGE_TRANSLATE_HOLD = ConfigKey("image_translate_hold", false, { it.toString() }, { it.toBoolean() })
     val IMAGE_TRANSLATE_MENU = ConfigKey("image_translate_menu", false, { it.toString() }, { it.toBoolean() })
     val MANGA_PREFETCH = ConfigKey("manga_prefetch", false, { it.toString() }, { it.toBoolean() })
+    val IMAGE_PROGRESS_DIALOG = ConfigKey("image_progress_dialog", true, { it.toString() }, { it.toBoolean() })
+    val IMAGE_FAILURE_DIALOG = ConfigKey("image_failure_dialog", true, { it.toString() }, { it.toBoolean() })
     val MANGA_NAR = ConfigKey("manga_nar", false, { it.toString() }, { it.toBoolean() })
     val MANGA_OCR_MODE = ConfigKey("manga_ocr_mode", "", { it }, { it })
     val MANGA_SERVER = ConfigKey("manga_server", "", { it }, String::trim)

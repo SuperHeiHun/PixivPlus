@@ -1,6 +1,8 @@
 package com.heihun.pixivplus.ui.panel
 
 import android.app.Activity
+import android.widget.LinearLayout
+import android.widget.TextView
 import com.heihun.pixivplus.core.i18n.SettingsText as S
 import android.widget.Toast
 import com.heihun.pixivplus.core.i18n.CommonText as C
@@ -19,6 +21,19 @@ import kotlin.concurrent.thread
 
 internal object OcrSettingsDialog {
     private val busy = AtomicBoolean()
+
+    private fun LinearLayout.addAction(button: TextView, top: Int = 12) {
+        button.minHeight = UiKit.dp(context, 48)
+        addView(button, LinearLayout.LayoutParams(-1, -2).apply {
+            val inset = UiKit.dp(context, 16)
+            setMargins(inset, UiKit.dp(context, top), inset, 0)
+        })
+    }
+
+    private fun LinearLayout.actionCard(): LinearLayout = UiKit.card(context).also {
+        it.setPadding(0, 0, 0, UiKit.dp(context, 16))
+        addView(it)
+    }
 
     private fun OcrMode.label(): String = when (this) {
         OcrMode.BEST -> W.OCR_BEST()
@@ -65,7 +80,7 @@ internal object OcrSettingsDialog {
         val content = android.widget.LinearLayout(activity).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             val pad = UiKit.dp(activity, 16)
-            setPadding(pad, 0, pad, pad)
+            setPadding(0, pad / 2, 0, pad)
         }
         val store = ConfigStoreRegistry.store
         val remote = UiKit.tonalButton(activity, W.MANGA_REMOTE())
@@ -91,6 +106,17 @@ internal object OcrSettingsDialog {
             }
         })
         content.addView(card)
+        content.addView(UiKit.sectionTitle(activity, W.IMAGE_ALERTS()))
+        content.addView(UiKit.card(activity).apply {
+            addView(UiKit.switchRow(activity, W.IMAGE_PROGRESS_DIALOG(), null, store.get(ConfigKeys.IMAGE_PROGRESS_DIALOG)) {
+                store.put(ConfigKeys.IMAGE_PROGRESS_DIALOG, it)
+            })
+            addView(UiKit.divider(activity, 16, 16))
+            addView(UiKit.switchRow(activity, W.IMAGE_FAILURE_DIALOG(), null, store.get(ConfigKeys.IMAGE_FAILURE_DIALOG)) {
+                store.put(ConfigKeys.IMAGE_FAILURE_DIALOG, it)
+            })
+        })
+        addReadingOptions(activity, content)
         content.addView(UiKit.sectionTitle(activity, W.OCR_MODE()))
         val picker = UiKit.tonalButton(activity, "")
         fun refreshMode() {
@@ -99,11 +125,13 @@ internal object OcrSettingsDialog {
         }
         picker.setOnClickListener { choose(activity, false, ::refreshMode) }
         refreshMode()
-        content.addView(picker)
-        content.addView(UiKit.paragraph(activity, W.OCR_HINT()))
+        content.actionCard().apply {
+            addView(UiKit.paragraph(activity, W.OCR_HINT()))
+            addAction(picker)
+        }
+        content.addView(UiKit.sectionTitle(activity, W.IMAGE_MODELS()))
         modelControls(activity, content, root, cancel, OcrMode.BEST, ::refreshMode)
         modelControls(activity, content, root, cancel, OcrMode.FAST, ::refreshMode)
-        content.addView(UiKit.paragraph(activity, W.NAR_HINT()))
         modelControls(activity, content, root, cancel, OcrMode.NAR, ::refreshMode)
         addOptions(activity, content, remote, vision, ::refreshUploads)
         return content
@@ -117,7 +145,9 @@ internal object OcrSettingsDialog {
             OcrMode.FAST -> "5.25 MiB"
             else -> "29.99 MiB"
         }
-        content.addView(UiKit.cardSectionTitle(activity, "${mode.label()} · $size"))
+        val panel = content.actionCard()
+        panel.addView(UiKit.cardSectionTitle(activity, "${mode.label()} · $size"))
+        if (mode == OcrMode.NAR) panel.addView(UiKit.paragraph(activity, W.NAR_HINT()))
         val action = UiKit.filledButton(activity, W.OCR_DOWNLOAD())
         val remove = UiKit.dangerTextButton(activity, W.OCR_REMOVE())
         fun refresh() {
@@ -170,29 +200,30 @@ internal object OcrSettingsDialog {
         action.setOnClickListener { start(false) }
         remove.setOnClickListener { start(true) }
         refresh()
-        content.addView(action)
-        content.addView(remove)
+        panel.addAction(action)
+        panel.addAction(remove, 8)
     }
 
     private fun addOptions(activity: Activity, content: android.widget.LinearLayout, remote: android.widget.TextView,
                            vision: android.widget.TextView, refreshUploads: () -> Unit) {
         val store = ConfigStoreRegistry.store
-        content.addView(UiKit.sectionTitle(activity, W.MANGA_REMOTE()))
-        content.addView(UiKit.paragraph(activity, W.MANGA_SETUP()))
+        content.addView(UiKit.sectionTitle(activity, W.IMAGE_SERVICES()))
+        val service = content.actionCard()
+        service.addView(UiKit.paragraph(activity, W.MANGA_SETUP()))
         val token = UiKit.inputRow(activity, S.TRANSLATE_AI_API_KEY(), store.get(ConfigKeys.MANGA_TOKEN),
             "Bearer token", password = true) {
             store.put(ConfigKeys.MANGA_GRANT, "")
             store.put(ConfigKeys.MANGA_TOKEN, it)
             refreshUploads()
         }
-        content.addView(UiKit.inputRow(activity, S.TRANSLATE_AI_BASE_URL(), store.get(ConfigKeys.MANGA_SERVER),
+        service.addView(UiKit.inputRow(activity, S.TRANSLATE_AI_BASE_URL(), store.get(ConfigKeys.MANGA_SERVER),
             "https://example.org", singleLine = true) {
             store.put(ConfigKeys.MANGA_GRANT, "")
             (token.getChildAt(1) as? android.widget.EditText)?.text?.clear()
             store.put(ConfigKeys.MANGA_SERVER, it)
             refreshUploads()
         })
-        content.addView(token)
+        service.addView(token)
         fun grant(isVision: Boolean) {
             val key = if (isVision) ConfigKeys.VISION_GRANT else ConfigKeys.MANGA_GRANT
             val active = if (isVision) ImageService.vision(store) else ImageService.server(store)
@@ -216,27 +247,35 @@ internal object OcrSettingsDialog {
         remote.setOnClickListener { grant(false) }
         vision.setOnClickListener { grant(true) }
         refreshUploads()
-        content.addView(remote)
-        content.addView(vision)
-        content.addView(UiKit.switchRow(activity, W.MANGA_PREFETCH(), null, store.get(ConfigKeys.MANGA_PREFETCH)) {
+        service.addAction(remote, 16)
+        service.addAction(vision)
+        content.addView(UiKit.card(activity).apply {
+            addView(UiKit.dangerButtonRow(activity, W.MANGA_CACHE()) {
+                thread(name = "plp-manga-clear") {
+                    val cleared = MangaCache(File(activity.cacheDir, MangaCache.DIRECTORY)).clear()
+                    activity.runOnUiThread {
+                        if (content.isAttachedToWindow) Toast.makeText(activity, if (cleared) C.CLEARED() else C.UNKNOWN_ERROR(), Toast.LENGTH_SHORT).show()
+                    }
+                }
+            })
+        })
+    }
+
+    private fun addReadingOptions(activity: Activity, content: LinearLayout) {
+        val store = ConfigStoreRegistry.store
+        content.addView(UiKit.sectionTitle(activity, W.IMAGE_READING()))
+        val reading = content.actionCard()
+        reading.addView(UiKit.switchRow(activity, W.MANGA_PREFETCH(), null, store.get(ConfigKeys.MANGA_PREFETCH)) {
             store.put(ConfigKeys.MANGA_PREFETCH, it)
         })
         val modes = listOf("auto", "horizontal", "vertical")
         val labels = listOf(W.MANGA_AUTO(), W.MANGA_HORIZONTAL(), W.MANGA_VERTICAL())
         fun selected() = modes.indexOf(store.get(ConfigKeys.MANGA_DIRECTION)).coerceAtLeast(0)
-        content.addView(UiKit.tonalButton(activity, "${W.MANGA_LAYOUT()} · ${labels[selected()]}").apply {
+        reading.addAction(UiKit.tonalButton(activity, "${W.MANGA_LAYOUT()} · ${labels[selected()]}").apply {
             setOnClickListener {
                 ChoiceDialog.show(activity, W.MANGA_LAYOUT(), labels, selected()) { which ->
                     store.put(ConfigKeys.MANGA_DIRECTION, modes[which])
                     text = "${W.MANGA_LAYOUT()} · ${labels[which]}"
-                }
-            }
-        })
-        content.addView(UiKit.dangerButtonRow(activity, W.MANGA_CACHE()) {
-            thread(name = "plp-manga-clear") {
-                val cleared = MangaCache(File(activity.cacheDir, MangaCache.DIRECTORY)).clear()
-                activity.runOnUiThread {
-                    if (content.isAttachedToWindow) Toast.makeText(activity, if (cleared) C.CLEARED() else C.UNKNOWN_ERROR(), Toast.LENGTH_SHORT).show()
                 }
             }
         })

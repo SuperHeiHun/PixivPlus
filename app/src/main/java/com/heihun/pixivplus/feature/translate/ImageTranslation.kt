@@ -17,6 +17,7 @@ import com.heihun.pixivplus.core.imagetranslate.ImageService
 import com.heihun.pixivplus.core.task.TaskHandle
 import com.heihun.pixivplus.core.task.TaskKind
 import com.heihun.pixivplus.core.task.TaskManager
+import com.heihun.pixivplus.core.task.TaskState
 import com.heihun.pixivplus.core.imagetranslate.MangaPage
 import com.heihun.pixivplus.core.i18n.CommonText as C
 import com.heihun.pixivplus.ui.panel.ChoiceDialog
@@ -32,6 +33,7 @@ internal object ImageTranslation {
     const val TOOLS = 0x00f30005
     private val executor = Executors.newSingleThreadExecutor()
     private var task: TaskHandle? = null
+    private val dialogs = ImageTranslationDialogs()
     private var layer: ImageTranslationLayer? = null
     private var pending: Drawable? = null
     private var session: MangaSession? = null
@@ -88,6 +90,7 @@ internal object ImageTranslation {
         background = null
         session?.prefetching = false
         if (batch) return
+        dialogs.dismiss()
         task?.let { TaskManager.cancel(it.record.id) }
         pending = null
         task = null
@@ -162,7 +165,6 @@ internal object ImageTranslation {
         val active = reader(activity, source(activity, image))
         if (layer?.image !== image || layer?.source !== image.drawable || layer?.disposed == true) cancelPage()
         layer?.let { it.toggle(); return }
-        message(activity, W.TRANSLATING())
         submit(activity, image, active)
     }
 
@@ -175,17 +177,22 @@ internal object ImageTranslation {
         val handle = TaskManager.begin(TaskKind.TRANSLATE, W.IMAGE_TRANSLATE())
         task = handle
         pending = drawable
+        dialogs.progress(activity, handle, isCurrent = { task === handle }, cancel = ::clear)
         executor.execute {
             val result = runCatching { handle.execute { active.page(index) { bitmap } } }
             activity.runOnUiThread {
                 if (task !== handle) return@runOnUiThread
+                dialogs.dismiss()
                 task = null
                 pending = null
-                if (activity.isFinishing || activity.isDestroyed || handle.token.isCancelled ||
+                if (activity.isFinishing || activity.isDestroyed || handle.token.isCancelled || handle.record.state == TaskState.CANCELLED ||
                     !enabled() || image.drawable !== drawable ||
                     current(activity) !== image || source(activity, image).version != active.work.urls[index]) return@runOnUiThread
-                val page = result.getOrNull() ?: return@runOnUiThread message(activity,
-                    result.exceptionOrNull()?.message?.takeIf { it == W.TRANSLATION_REQUEST_FAILED() || it == W.MANGA_REMOTE_ERROR() } ?: W.OCR_FAILURE())
+                val page = result.getOrNull() ?: return@runOnUiThread dialogs.failure(activity,
+                    result.exceptionOrNull()?.message?.takeIf { it == W.TRANSLATION_REQUEST_FAILED() || it == W.MANGA_REMOTE_ERROR() } ?: W.OCR_FAILURE()) {
+                    if (session === active && task == null && current(activity)?.drawable === drawable &&
+                        source(activity, image).version == active.work.urls[index]) click(activity)
+                }
                 if (page.tiles.isEmpty()) message(activity, W.IMAGE_NO_TEXT())
                 else layer = ImageTranslationLayer(image, drawable, page)
                 if (active.canPrefetch()) prefetch(activity, active, index + 1)
@@ -266,7 +273,8 @@ internal object ImageTranslation {
         val first = active.requested
         batch = true
         task = handle
-        message(activity, handle.record.title)
+        if (single == null) dialogs.progress(activity, handle, active, { task === handle }, ::clear)
+        else message(activity, handle.record.title)
         executor.execute {
             val result = runCatching {
                 handle.execute {
@@ -287,10 +295,14 @@ internal object ImageTranslation {
             }
             activity.runOnUiThread {
                 if (task !== handle) return@runOnUiThread
+                dialogs.dismiss()
                 task = null
                 batch = false
-                if (handle.token.isCancelled) return@runOnUiThread
-                val empty = result.getOrNull() ?: return@runOnUiThread message(activity, W.MANGA_FAILURE(active.processing + 1))
+                if (handle.token.isCancelled || handle.record.state == TaskState.CANCELLED ||
+                    activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                val empty = result.getOrNull() ?: return@runOnUiThread if (single == null)
+                    dialogs.failure(activity, W.MANGA_FAILURE(active.processing + 1))
+                else message(activity, W.MANGA_FAILURE(first + 1))
                 if (single == null) active.automatic = true
                 message(activity, if (single != null) C.SAVED(handle.record.files.firstOrNull()?.name.orEmpty())
                     else W.MANGA_FINISH(active.work.urls.size, empty))
