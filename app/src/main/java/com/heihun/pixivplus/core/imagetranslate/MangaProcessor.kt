@@ -22,7 +22,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
         if (ai) store.get(K.TRANSLATE_AI_BASE_URL) else "", if (ai) store.get(K.TRANSLATE_AI_MODEL) else "")
     private val direction = store.get(K.MANGA_DIRECTION)
 
-    fun pageKey(version: String, previous: String) = MangaCache.key("page-v1", version, settings,
+    fun pageKey(version: String, previous: String) = MangaCache.key("page-v2", version, settings,
         if (ai) previous.takeLast(600) else "", direction)
 
     fun process(version: String, previous: String, source: () -> Bitmap): MangaPage {
@@ -31,7 +31,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
         cache.page(pageKey)?.let { return it }
         val bitmap = source()
         val w = bitmap.width; val h = bitmap.height
-        val ocr = MangaCache.key("jpn+jpn_vert:4.1.0-v1", version)
+        val ocr = MangaCache.key("jpn+jpn_vert:4.1.0-v2", version)
         val original = cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap).also {
             if (it.isNotEmpty()) cache.store(ocr, w, h, it)
         }

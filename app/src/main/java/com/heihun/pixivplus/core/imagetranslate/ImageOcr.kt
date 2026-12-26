@@ -9,6 +9,33 @@ import java.io.File
 internal data class Region(val box: Rect, val text: String, val confidence: Float)
 
 internal object ImageOcr {
+    private fun Rect.areaBox() = VerticalText.Box(left, top, right, bottom)
+
+    private fun supplement(api: TessBaseAPI, bitmap: Bitmap, regions: MutableList<Region>) {
+        val w = bitmap.width; val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        val columns = VerticalText.columns(pixels, w, h)
+        api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK_VERT_TEXT)
+        for (box in columns.filter { col -> regions.none { col.duplicates(it.box.areaBox()) } }.take(16)) {
+            TaskExecution.check()
+            val scale = minOf(3, 1200 / box.h, 96 / box.w).coerceAtLeast(1)
+            val crop = Bitmap.createBitmap(bitmap, box.l, box.t, box.w, box.h)
+            val enlarged = Bitmap.createScaledBitmap(crop, box.w * scale, box.h * scale, true)
+            try {
+                api.setImage(enlarged)
+                val text = api.getUTF8Text()?.filterNot { it.isWhitespace() } ?: continue
+                val score = api.meanConfidence().toFloat()
+                if (score < 42 || text.length !in 2..160 || text.count { it in 'ぁ'..'ヿ' || it in '一'..'鿿' } < 2) continue
+                val pad = box.w / 8
+                regions.add(Region(Rect(box.l + pad, box.t, box.r - pad, box.b), text, score))
+            } finally {
+                if (enlarged !== crop) enlarged.recycle()
+                if (crop !== bitmap) crop.recycle()
+            }
+        }
+    }
+
     fun recognize(root: File, bitmap: Bitmap): List<Region> {
         check(JapaneseModels.verify(root))
         val regions = mutableListOf<Region>()
@@ -19,10 +46,9 @@ internal object ImageOcr {
                 check(api.init(root.absolutePath, language, TessBaseAPI.OEM_LSTM_ONLY))
                 api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
                 api.setImage(bitmap)
-                if (api.getUTF8Text().isNullOrBlank()) continue
-                val iterator = api.resultIterator ?: continue
-                val level = TessBaseAPI.PageIteratorLevel.RIL_PARA
-                try {
+                val iterator = if (api.getUTF8Text().isNullOrBlank()) null else api.resultIterator
+                val level = TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE
+                if (iterator != null) try {
                     iterator.begin()
                     do {
                         TaskExecution.check()
@@ -36,12 +62,13 @@ internal object ImageOcr {
                         regions.add(Region(box, text, confidence))
                     } while (iterator.next(level))
                 } finally { iterator.delete() }
+                if (language == "jpn_vert") supplement(api, bitmap, regions)
             } finally { api.recycle() }
         }
         // Both passes may recognize the same bubble. Keep the more confident reading.
         val selected = mutableListOf<Region>()
         for (region in regions.sortedByDescending { it.confidence }) {
-            if (selected.none { Rect.intersects(it.box, region.box) }) selected.add(region)
+            if (selected.none { it.box.areaBox().duplicates(region.box.areaBox()) }) selected.add(region)
             if (selected.size == 40) break
         }
         return group(selected, bitmap)
