@@ -6,7 +6,7 @@ import org.junit.Test
 
 class ImageServiceTest {
     @Test fun uploadIsExplicitAndDeviceOnly() {
-        for (key in listOf(K.MANGA_GRANT, K.VISION_GRANT, K.MANGA_TOKEN, K.MANGA_SERVER)) {
+        for (key in listOf(K.MANGA_GRANT, K.VISION_GRANT, K.MANGA_TOKEN, K.MANGA_SERVER, K.VISION_KEY, K.VISION_BASE, K.VISION_MODEL)) {
             assertEquals("", key.defaultValue)
             assertTrue(key.name in K.LOCAL_ONLY_NAMES)
         }
@@ -15,6 +15,26 @@ class ImageServiceTest {
         assertEquals(endpoint, ImageService.endpoint(endpoint))
         for (url in listOf("", "http://example.org", "https://user@example.org", "https://example.org?q=1",
             "https://example.org#fragment", "https://example.org:65536")) assertNull(ImageService.endpoint(url))
+    }
+
+    @Test fun permissionIsScopedToModeEndpointAndModel() {
+        fun id(mode: VisionMode, model: String = "m", url: String = "https://example.com") =
+            ImageService.Vision(url, model, "key", mode, false).id
+        assertEquals(3, VisionMode.entries.map { id(it) }.toSet().size)
+        assertNotEquals(id(VisionMode.DIRECT), id(VisionMode.DIRECT, "other"))
+        assertNotEquals(id(VisionMode.HYBRID), id(VisionMode.HYBRID, url = "https://example.org"))
+    }
+
+    private val item = """{"ids":[],"original":"テスト","translation":"测试","bbox":[10,10,100,250],"direction":"vertical"}"""
+    @Test fun visionRecoversMissingColumnsAndSupportsEmptyOcr() {
+        fun parse(rows: String, boxes: List<VerticalText.Box>) = VisionPage.parse("""{"regions":[$rows]}""", 1000, 1000, boxes)
+        assertEquals("测试", parse(item, emptyList()).single().translated)
+        val anchors = listOf(VerticalText.Box(10,10,50,250), VerticalText.Box(60,10,100,250))
+        val merged = item.replace("[]", "[0,1]")
+        val missing = item.replace("10,10,100,250", "200,10,300,250")
+        assertEquals(2, parse("$merged,$missing", anchors).size)
+        for (bad in listOf(item, merged.replace("0,1", "0,0"), "$merged,$item", merged.replace("250", "1001"),
+            merged.replace("250", "0"), merged.replace("测试", ""))) assertTrue(runCatching { parse(bad, anchors) }.isFailure)
     }
 
     @Test fun enforceGeometryAndPairedMask() {

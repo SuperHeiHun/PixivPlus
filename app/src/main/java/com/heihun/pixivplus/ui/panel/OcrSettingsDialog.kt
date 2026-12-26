@@ -11,6 +11,7 @@ import com.heihun.pixivplus.core.imagetranslate.JapaneseModels
 import com.heihun.pixivplus.core.imagetranslate.NarModels
 import com.heihun.pixivplus.core.imagetranslate.OcrMode
 import com.heihun.pixivplus.core.imagetranslate.ImageService
+import com.heihun.pixivplus.core.imagetranslate.VisionMode
 import com.heihun.pixivplus.core.imagetranslate.MangaCache
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
@@ -101,11 +102,12 @@ internal object OcrSettingsDialog {
         card.addView(UiKit.divider(activity, 16, 16))
         card.addView(UiKit.menuRow(activity, S.TRANSLATE_PROVIDER(), S.TRANSLATE_TARGET()) {
             TranslationSettingsDialog.show(activity) {
-                store.put(ConfigKeys.VISION_GRANT, "")
+                if (!store.get(ConfigKeys.VISION_CUSTOM)) store.put(ConfigKeys.VISION_GRANT, "")
                 refreshUploads()
             }
         })
         content.addView(card)
+        addVision(activity, content, vision, ::refreshUploads)
         content.addView(UiKit.sectionTitle(activity, W.IMAGE_ALERTS()))
         content.addView(UiKit.card(activity).apply {
             addView(UiKit.switchRow(activity, W.IMAGE_PROGRESS_DIALOG(), null, store.get(ConfigKeys.IMAGE_PROGRESS_DIALOG)) {
@@ -133,7 +135,7 @@ internal object OcrSettingsDialog {
         modelControls(activity, content, root, cancel, OcrMode.BEST, ::refreshMode)
         modelControls(activity, content, root, cancel, OcrMode.FAST, ::refreshMode)
         modelControls(activity, content, root, cancel, OcrMode.NAR, ::refreshMode)
-        addOptions(activity, content, remote, vision, ::refreshUploads)
+        addOptions(activity, content, remote, ::refreshUploads)
         return content
     }
 
@@ -204,8 +206,63 @@ internal object OcrSettingsDialog {
         panel.addAction(remove, 8)
     }
 
-    private fun addOptions(activity: Activity, content: android.widget.LinearLayout, remote: android.widget.TextView,
-                           vision: android.widget.TextView, refreshUploads: () -> Unit) {
+    private fun addVision(activity: Activity, content: LinearLayout, vision: TextView, refresh: () -> Unit) {
+        val store = ConfigStoreRegistry.store
+        val modes = VisionMode.entries
+        val names = listOf(W.VISION_ASSIST(), W.VISION_DIRECT(), W.VISION_HYBRID())
+        fun selected() = modes.indexOf(ImageService.mode(store))
+        fun revoke() { store.put(ConfigKeys.VISION_GRANT, ""); refresh() }
+        content.addView(UiKit.sectionTitle(activity, W.VISION_TITLE()))
+        val panel = content.actionCard()
+        panel.addView(UiKit.paragraph(activity, W.VISION_HINT()))
+        panel.addAction(UiKit.tonalButton(activity, names[selected()]).apply {
+            setOnClickListener {
+                ChoiceDialog.show(activity, W.VISION_TITLE(), names, selected(), W.VISION_HINT()) { i ->
+                    if (i != selected()) {
+                        revoke()
+                        store.put(ConfigKeys.VISION_MODE, modes[i].name)
+                        text = names[i]
+                    }
+                }
+            }
+        })
+        val fields = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val custom = store.get(ConfigKeys.VISION_CUSTOM)
+        panel.addView(UiKit.switchRow(activity, W.VISION_CUSTOM(), null, custom) {
+            revoke()
+            store.put(ConfigKeys.VISION_CUSTOM, it)
+            fields.visibility = if (it) android.view.View.VISIBLE else android.view.View.GONE
+        })
+        val secret = UiKit.inputRow(activity, S.TRANSLATE_AI_API_KEY(), store.get(ConfigKeys.VISION_KEY),
+            S.TRANSLATE_AI_API_KEY_HINT(), password = true) { revoke(); store.put(ConfigKeys.VISION_KEY, it) }
+        fields.addView(UiKit.inputRow(activity, S.TRANSLATE_AI_BASE_URL(), store.get(ConfigKeys.VISION_BASE),
+            "https://example.org/v1", singleLine = true) {
+            revoke()
+            store.put(ConfigKeys.VISION_KEY, "")
+            (secret.getChildAt(1) as? android.widget.EditText)?.text?.clear()
+            store.put(ConfigKeys.VISION_BASE, it)
+        })
+        fields.addView(UiKit.inputRow(activity, S.TRANSLATE_AI_MODEL(), store.get(ConfigKeys.VISION_MODEL),
+            S.TRANSLATE_AI_MODEL_HINT(), singleLine = true) { revoke(); store.put(ConfigKeys.VISION_MODEL, it) })
+        fields.addView(secret)
+        fields.visibility = if (custom) android.view.View.VISIBLE else android.view.View.GONE
+        panel.addView(fields)
+        vision.setOnClickListener {
+            if (ImageService.vision(store) != null) { revoke(); return@setOnClickListener }
+            val cfg = ImageService.config(store) ?: return@setOnClickListener Toast.makeText(activity, W.VISION_SETUP(), Toast.LENGTH_LONG).show()
+            val detail = "${names[selected()]}\n${cfg.url}\n${cfg.model}"
+            ConfirmDialog.show(activity, W.MANGA_VISION(), "${W.MANGA_UPLOAD()}\n\n$detail") {
+                if (ImageService.config(store)?.id == cfg.id) {
+                    if (cfg.mode != VisionMode.ASSIST) store.put(ConfigKeys.MANGA_GRANT, "")
+                    store.put(ConfigKeys.VISION_GRANT, cfg.id)
+                    refresh()
+                }
+            }
+        }
+        panel.addAction(vision)
+    }
+
+    private fun addOptions(activity: Activity, content: LinearLayout, remote: TextView, refreshUploads: () -> Unit) {
         val store = ConfigStoreRegistry.store
         content.addView(UiKit.sectionTitle(activity, W.IMAGE_SERVICES()))
         val service = content.actionCard()
@@ -224,31 +281,28 @@ internal object OcrSettingsDialog {
             refreshUploads()
         })
         service.addView(token)
-        fun grant(isVision: Boolean) {
-            val key = if (isVision) ConfigKeys.VISION_GRANT else ConfigKeys.MANGA_GRANT
-            val active = if (isVision) ImageService.vision(store) else ImageService.server(store)
+        fun grant() {
+            val key = ConfigKeys.MANGA_GRANT
+            val active = ImageService.server(store)
             if (active != null) {
                 store.put(key, "")
                 refreshUploads()
                 return
             }
-            val url = if (isVision) ImageService.visionEndpoint(store) else ImageService.endpoint(store.get(ConfigKeys.MANGA_SERVER))
-            if (url == null || (!isVision && store.get(ConfigKeys.MANGA_TOKEN).isBlank())) {
+            val url = ImageService.endpoint(store.get(ConfigKeys.MANGA_SERVER))
+            if (url == null || store.get(ConfigKeys.MANGA_TOKEN).isBlank()) {
                 Toast.makeText(activity, W.MANGA_SETUP(), Toast.LENGTH_LONG).show()
                 return
             }
-            val id = if (isVision) ImageService.visionId(store) ?: return else url
-            val detail = if (isVision) "$url\n${store.get(ConfigKeys.TRANSLATE_AI_MODEL)}" else url
-            ConfirmDialog.show(activity, if (isVision) W.MANGA_VISION() else W.MANGA_REMOTE(), "${W.MANGA_UPLOAD()}\n\n$detail") {
-                store.put(key, id)
+            ConfirmDialog.show(activity, W.MANGA_REMOTE(), "${W.MANGA_UPLOAD()}\n\n$url") {
+                if (ImageService.mode(store) != VisionMode.ASSIST) store.put(ConfigKeys.VISION_GRANT, "")
+                store.put(key, url)
                 refreshUploads()
             }
         }
-        remote.setOnClickListener { grant(false) }
-        vision.setOnClickListener { grant(true) }
+        remote.setOnClickListener { grant() }
         refreshUploads()
         service.addAction(remote, 16)
-        service.addAction(vision)
         content.addView(UiKit.card(activity).apply {
             addView(UiKit.dangerButtonRow(activity, W.MANGA_CACHE()) {
                 thread(name = "plp-manga-clear") {

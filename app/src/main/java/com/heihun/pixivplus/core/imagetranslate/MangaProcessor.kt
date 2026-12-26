@@ -17,16 +17,17 @@ import java.io.File
 internal class MangaProcessor(private val context: Context, private val store: ConfigStore) {
     private val cache = MangaCache(File(context.cacheDir, MangaCache.DIRECTORY))
     private val root = File(context.noBackupFilesDir, "pixivplus-ocr")
-    private val ai = store.get(K.TRANSLATE_PROVIDER) == TranslationProvider.OPENAI_CHAT
+    private val vision = ImageService.vision(store)
+    private val visionMode = vision?.let { ImageService.mode(store) }
+    private val ai = vision != null || store.get(K.TRANSLATE_PROVIDER) == TranslationProvider.OPENAI_CHAT
     private val settings = MangaCache.key(store.get(K.TRANSLATE_TARGET), store.get(K.TRANSLATE_PROVIDER),
         if (ai) store.get(K.TRANSLATE_AI_BASE_URL) else "", if (ai) store.get(K.TRANSLATE_AI_MODEL) else "")
     private val direction = store.get(K.MANGA_DIRECTION)
-    private val server = ImageService.server(store)
+    private val server = ImageService.activeServer(store)
     private val mode = OcrMode.selected(root, store)
-    private val recognizer = server ?: mode.cacheId
-    private val vision = ImageService.vision(store)
-    fun matchesRecognitionSettings() = server == ImageService.server(store) && vision == ImageService.vision(store) &&
-        (server != null || mode == OcrMode.selected(root, store))
+    private val recognizer = if (visionMode == VisionMode.DIRECT) "direct" else server ?: mode.cacheId
+    fun matchesRecognitionSettings() = server == ImageService.activeServer(store) && vision == ImageService.vision(store) &&
+        (server != null || visionMode == VisionMode.DIRECT || mode == OcrMode.selected(root, store))
 
     private inline fun <T> remote(call: () -> T): T = try { call() } catch (_: Exception) {
         TaskExecution.check()
@@ -45,10 +46,17 @@ internal class MangaProcessor(private val context: Context, private val store: C
         val blocks = server?.let { remote { ImageService.recognize(store, it, bitmap) } }
         val ocr = MangaCache.key(recognizer, "ocr-v2", version)
         var cacheable = true
-        val original = blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap, mode) {
+        val original = if (visionMode == VisionMode.DIRECT) emptyList() else blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap, mode) {
             cacheable = false
         }.also {
             if (cacheable && it.isNotEmpty()) cache.store(ocr, w, h, it)
+        }
+        if (visionMode == VisionMode.DIRECT || visionMode == VisionMode.HYBRID) {
+            TaskExecution.check()
+            val result = remote { ImageService.translate(store, requireNotNull(vision), bitmap, original, previous) }
+            return MangaPage.render(bitmap, result, direction).also {
+                if (cacheable && result.isNotEmpty()) cache.storePage(pageKey, it)
+            }
         }
         if (original.isEmpty()) return MangaPage(w, h, emptyList(), "")
         TaskExecution.check()

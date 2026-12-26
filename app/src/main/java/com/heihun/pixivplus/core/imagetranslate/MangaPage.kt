@@ -35,7 +35,7 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
                 if (patch == null) tile.eraseColor(0xe6ffffff.toInt())
                 else tile.setPixels(patch.pixels, 0, w, 0, 0, w, h)
                 val text = region.text.trim()
-                val vertical = direction == "vertical" || (direction == "auto" && h > w * 1.25 &&
+                val vertical = direction == "vertical" || (direction == "auto" && (region.vertical ?: (h > w * 1.25)) &&
                     text.any { it in 'ぁ'..'ヿ' || it in '一'..'鿿' })
                 typeset(Canvas(tile), text, patch?.dark == true, vertical)
                 Tile(box.left, box.top, tile)

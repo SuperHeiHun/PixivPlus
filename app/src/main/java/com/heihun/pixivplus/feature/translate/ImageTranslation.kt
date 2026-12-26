@@ -122,7 +122,7 @@ internal object ImageTranslation {
         return MangaSession(activity.applicationContext, work).also { session = it }
     }
 
-    private fun ready(activity: Activity) = ImageService.server(ConfigStoreRegistry.store) != null ||
+    private fun ready(activity: Activity) = ImageService.direct(ConfigStoreRegistry.store) || ImageService.activeServer(ConfigStoreRegistry.store) != null ||
         File(activity.noBackupFilesDir, "pixivplus-ocr").let { OcrMode.selected(it, ConfigStoreRegistry.store).ready(it) }
 
     private fun requireModels(activity: Activity): Boolean {
@@ -227,7 +227,7 @@ internal object ImageTranslation {
             background?.let { TaskManager.cancel(it.record.id) }
         }
         if (task == null) {
-            if (ImageService.server(ConfigStoreRegistry.store) == null) actions[W.OCR_MODE()] = {
+            if (!ImageService.direct(ConfigStoreRegistry.store) && ImageService.activeServer(ConfigStoreRegistry.store) == null) actions[W.OCR_MODE()] = {
                 OcrSettingsDialog.choose(activity, true) {
                     if (session === active && current(activity)?.drawable === drawable && task == null) {
                         clear()

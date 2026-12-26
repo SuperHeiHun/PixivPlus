@@ -6,7 +6,7 @@ import com.googlecode.tesseract.android.TessBaseAPI
 import com.heihun.pixivplus.core.task.TaskExecution
 import java.io.File
 
-internal data class Region(val box: Rect, val text: String, val confidence: Float)
+internal data class Region(val box: Rect, val text: String, val confidence: Float, val vertical: Boolean? = null)
 
 internal object ImageOcr {
     private fun Rect.areaBox() = VerticalText.Box(left, top, right, bottom)

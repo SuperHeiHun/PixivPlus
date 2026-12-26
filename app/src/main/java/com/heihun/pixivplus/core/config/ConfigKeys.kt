@@ -126,6 +126,11 @@ object ConfigKeys {
     val MANGA_TOKEN = ConfigKey("manga_token", "", { it }, String::trim)
     val MANGA_GRANT = ConfigKey("manga_grant", "", { it }, { it })
     val VISION_GRANT = ConfigKey("vision_grant", "", { it }, { it })
+    val VISION_MODE = ConfigKey("vision_mode", "ASSIST", { it }, { it })
+    val VISION_CUSTOM = ConfigKey("vision_custom", false, Boolean::toString, String::toBoolean)
+    val VISION_BASE = ConfigKey("vision_base", "", { it }, String::trim)
+    val VISION_MODEL = ConfigKey("vision_model", "", { it }, String::trim)
+    val VISION_KEY = ConfigKey("vision_key", "", { it }, String::trim)
     val MANGA_DIRECTION = ConfigKey("manga_direction", "auto", { it },
         { value -> value.takeIf { it == "vertical" || it == "horizontal" } ?: "auto" })
 
@@ -183,6 +188,7 @@ object ConfigKeys {
     /** 不写入备份文件的敏感 / 设备相关配置；恢复时保留本机现有值。 */
     val LOCAL_ONLY_NAMES = setOf(
         MANGA_SERVER.name, MANGA_TOKEN.name, MANGA_GRANT.name, VISION_GRANT.name,
+        VISION_BASE.name, VISION_MODEL.name, VISION_KEY.name, VISION_CUSTOM.name, VISION_MODE.name,
         UI_LANGUAGE.name,
         PROXY_PASSWORD.name,
         WEBDAV_PASSWORD.name,
