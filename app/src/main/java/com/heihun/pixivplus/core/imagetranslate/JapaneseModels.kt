@@ -13,15 +13,42 @@ internal object JapaneseModels {
         fun file(root: File) = File(root, "tessdata/$name.traineddata")
     }
 
-    private val models = listOf(
+    private val legacy = listOf(
         Model("jpn", 2471260, "1f5de9236d2e85f5fdf4b3c500f2d4926f8d9449f28f5394472d9e8d83b91b4d"),
         Model("jpn_vert", 3037480, "bf1e2640954691797e2dc14f38533e601b59ee37958698ae0f0b81dc6f09c71b")
     )
 
-    fun ready(root: File) = models.all { it.file(root).length() == it.size }
+    private val models = listOf(
+        Model("jpn", 14330109, "36bdf9ac823f5911e624c30d0553e890b8abc7c31a65b3ef14da943658c40b79"),
+        Model("jpn_vert", 14330809, "1258be6eb2a9851f18043234ad18cca13ed32690bfff62b335c898bbea371548")
+    )
+    const val BEST = "tessdata_best:4.1.0"
+    const val FAST = "tessdata_fast:4.1.0"
+    val downloadBytes = models.sumOf { it.size }
+    // Include a possible interrupted upgrade and a full replacement in the disk budget.
+    val peakBytes = downloadBytes * 2 + legacy.sumOf { it.size }
+    init { check(peakBytes <= 200L * 1024 * 1024) }
 
-    fun verify(root: File) = ready(root) && models.all { model ->
-        model.file(root).inputStream().use { hash(it) == model.digest }
+    fun directory(root: File, version: String) = if (version == BEST) File(root, "best") else root
+
+    fun version(root: File): String? = when {
+        models.all { it.file(directory(root, BEST)).length() == it.size } -> BEST
+        legacy.all { it.file(root).length() == it.size } -> FAST
+        else -> null
+    }
+
+    fun ready(root: File) = version(root) != null
+
+    fun hasFiles(root: File) = listOf(root, directory(root, BEST)).any { dir ->
+        models.any { it.file(dir).exists() || File(it.file(dir).path + ".part").exists() }
+    }
+
+    fun verify(root: File, version: String? = version(root)): Boolean {
+        val pair = when (version) { BEST -> models; FAST -> legacy; else -> return false }
+        return pair.all { model ->
+            val file = model.file(directory(root, version))
+            file.length() == model.size && file.inputStream().use { hash(it) == model.digest }
+        }
     }
 
     private fun hash(input: InputStream): String {
@@ -36,16 +63,26 @@ internal object JapaneseModels {
     }
 
     @Synchronized fun remove(root: File) {
-        models.forEach { Files.deleteIfExists(it.file(root).toPath()) }
+        clearFiles(root)
+        clearFiles(directory(root, BEST))
+    }
+
+    private fun clearFiles(dir: File) {
+        models.forEach {
+            val target = it.file(dir)
+            Files.deleteIfExists(target.toPath())
+            Files.deleteIfExists(File(target.path + ".part").toPath())
+        }
     }
 
     // Only called by the explicit settings action. Never fetch from the recognition path.
     @Synchronized fun download(root: File, progress: (Int) -> Unit) {
-        val total = models.sumOf { it.size }
+        val total = downloadBytes
+        val destination = directory(root, BEST)
         var done = 0L
         for (model in models) {
             progress((done * 100 / total).toInt())
-            val url = URL("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/${model.name}.traineddata")
+            val url = URL("https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/4.1.0/${model.name}.traineddata")
             val connection = url.openConnection() as HttpsURLConnection
             try {
                 connection.connectTimeout = 15000
@@ -53,13 +90,15 @@ internal object JapaneseModels {
                 connection.instanceFollowRedirects = false
                 check(connection.responseCode == 200)
                 connection.inputStream.use { input ->
-                    install(root, model, input) { bytes ->
+                    install(destination, model, input) { bytes ->
                         progress(((done + bytes) * 100 / total).toInt())
                     }
                 }
                 done += model.size
             } finally { connection.disconnect() }
         }
+        check(verify(root, BEST))
+        clearFiles(root)
     }
 
     internal fun install(root: File, model: Model, input: InputStream, progress: (Long) -> Unit) {

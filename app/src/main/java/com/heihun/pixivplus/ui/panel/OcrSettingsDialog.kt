@@ -69,11 +69,11 @@ internal object OcrSettingsDialog {
         val action = UiKit.filledButton(activity, W.OCR_DOWNLOAD())
         val remove = UiKit.dangerTextButton(activity, W.OCR_REMOVE())
         fun refresh() {
-            val partial = File(root, "tessdata").listFiles()?.any { it.extension == "traineddata" } == true
-            action.text = when {
-                JapaneseModels.ready(root) -> W.OCR_INSTALLED()
-                partial -> W.OCR_PARTIAL()
-                else -> W.OCR_DOWNLOAD()
+            val partial = JapaneseModels.hasFiles(root)
+            action.text = when (JapaneseModels.version(root)) {
+                JapaneseModels.BEST -> W.OCR_INSTALLED()
+                JapaneseModels.FAST -> W.OCR_UPGRADE()
+                else -> if (partial) W.OCR_PARTIAL() else W.OCR_DOWNLOAD()
             }
             action.isEnabled = true
             remove.visibility = if (partial)

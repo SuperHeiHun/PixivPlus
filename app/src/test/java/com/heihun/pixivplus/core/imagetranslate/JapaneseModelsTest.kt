@@ -7,6 +7,32 @@ import org.junit.rules.TemporaryFolder
 
 class JapaneseModelsTest {
     @get:Rule val folder = TemporaryFolder()
+    @Test fun highAccuracyPairFitsStorageBudgetEvenDuringReplacement() {
+        assertEquals(28_660_918L, JapaneseModels.downloadBytes)
+        assertTrue(JapaneseModels.peakBytes <= 200L * 1024 * 1024)
+    }
+
+    @Test fun incompleteUpgradeKeepsFastPairAndNeverMixesFiles() {
+        val root = folder.root
+        val best = JapaneseModels.directory(root, JapaneseModels.BEST)
+        fun fake(dir: java.io.File, name: String, size: Long) {
+            val file = java.io.File(dir, "tessdata/$name.traineddata")
+            file.parentFile!!.mkdirs()
+            java.io.RandomAccessFile(file, "rw").use { it.setLength(size) }
+        }
+        fake(root, "jpn_vert", 3037480)
+        fake(best, "jpn", 14330109)
+        assertNull(JapaneseModels.version(root))
+        fake(root, "jpn", 2471260)
+        assertEquals(JapaneseModels.FAST, JapaneseModels.version(root))
+        fake(best, "jpn_vert", 14330809)
+        assertEquals(JapaneseModels.BEST, JapaneseModels.version(root))
+        assertFalse(JapaneseModels.verify(root))
+        JapaneseModels.remove(root)
+        assertFalse(JapaneseModels.hasFiles(root))
+        assertNull(JapaneseModels.version(root))
+    }
+
     private val model = JapaneseModels.Model("jpn", 3,
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
 

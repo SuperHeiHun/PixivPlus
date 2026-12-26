@@ -56,6 +56,7 @@ internal object WorkText {
     val IMAGE_NO_TEXT = Text("work.image_no_text")
     val OCR_HINT = Text("work.ocr_hint")
     val OCR_DOWNLOAD = Text("work.ocr_download")
+    val OCR_UPGRADE = Text("work.ocr_upgrade")
     val OCR_REMOVE = Text("work.ocr_remove")
     val OCR_INSTALLED = Text("work.ocr_installed")
     val OCR_PARTIAL = Text("work.ocr_partial")

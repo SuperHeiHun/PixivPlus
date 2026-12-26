@@ -36,14 +36,15 @@ internal object ImageOcr {
         }
     }
 
-    fun recognize(root: File, bitmap: Bitmap): List<Region> {
-        check(JapaneseModels.verify(root))
+    fun recognize(root: File, bitmap: Bitmap, version: String): List<Region> {
+        check(JapaneseModels.verify(root, version))
+        val directory = JapaneseModels.directory(root, version)
         val regions = mutableListOf<Region>()
         for (language in listOf("jpn_vert", "jpn")) {
             TaskExecution.check()
             val api = TessBaseAPI()
             try {
-                check(api.init(root.absolutePath, language, TessBaseAPI.OEM_LSTM_ONLY))
+                check(api.init(directory.absolutePath, language, TessBaseAPI.OEM_LSTM_ONLY))
                 api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
                 api.setImage(bitmap)
                 val iterator = if (api.getUTF8Text().isNullOrBlank()) null else api.resultIterator

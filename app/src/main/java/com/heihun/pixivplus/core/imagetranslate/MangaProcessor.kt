@@ -22,6 +22,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
         if (ai) store.get(K.TRANSLATE_AI_BASE_URL) else "", if (ai) store.get(K.TRANSLATE_AI_MODEL) else "")
     private val direction = store.get(K.MANGA_DIRECTION)
     private val server = ImageService.server(store)
+    private val engine = server ?: JapaneseModels.version(root).orEmpty()
     private val vision = ImageService.vision(store)
     private inline fun <T> remote(call: () -> T): T = try { call() } catch (_: Exception) {
         TaskExecution.check()
@@ -29,7 +30,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
     }
 
     fun pageKey(version: String, previous: String) = MangaCache.key("page-v2", version, settings,
-        if (ai) previous.takeLast(600) else "", direction, server.orEmpty(), vision.orEmpty())
+        if (ai) previous.takeLast(600) else "", direction, engine, vision.orEmpty())
 
     fun process(version: String, previous: String, source: () -> Bitmap): MangaPage {
         TaskExecution.check()
@@ -38,8 +39,8 @@ internal class MangaProcessor(private val context: Context, private val store: C
         val bitmap = source()
         val w = bitmap.width; val h = bitmap.height
         val blocks = server?.let { remote { ImageService.recognize(store, it, bitmap) } }
-        val ocr = MangaCache.key(server ?: "jpn+jpn_vert:4.1.0-v2", version)
-        val original = blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap).also {
+        val ocr = MangaCache.key(engine, "ocr-v2", version)
+        val original = blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap, engine).also {
             if (it.isNotEmpty()) cache.store(ocr, w, h, it)
         }
         if (original.isEmpty()) return MangaPage(w, h, emptyList(), "")
