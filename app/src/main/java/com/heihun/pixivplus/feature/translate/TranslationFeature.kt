@@ -151,10 +151,8 @@ class TranslationFeature : ConfigurableFeature(
                             MenuHooks.ensureItem(menu, ID_TRANSLATE_CAPTION, FeatureMenuOrder.TRANSLATE_CAPTION, W.TRANSLATE_CAPTION())
                         if (!novel) {
                             val title = ImageTranslation.title(activity)
-                            if (title == null) menu.removeItem(ImageTranslation.TOOLS)
-                            else MenuHooks.ensureItem(menu, ImageTranslation.TOOLS, FeatureMenuOrder.TRANSLATE_IMAGE + 1, W.MANGA_TOOLS())
-                            if (title == null) menu.removeItem(ImageTranslation.ID)
-                            else changed = MenuHooks.ensureItem(menu, ImageTranslation.ID, FeatureMenuOrder.TRANSLATE_IMAGE, title) || changed
+                            changed = MenuHooks.ensureItem(menu, ImageTranslation.ID, FeatureMenuOrder.TRANSLATE_IMAGE, title) || changed
+                            changed = MenuHooks.ensureItem(menu, ImageTranslation.TOOLS, FeatureMenuOrder.TRANSLATE_IMAGE + 1, W.MANGA_TOOLS()) || changed
                         }
                         if (novel) {
                             changed = MenuHooks.ensureItem(menu, ID_TRANSLATE_NOVEL, FeatureMenuOrder.TRANSLATE_NOVEL, W.TRANSLATE_NOVEL()) || changed

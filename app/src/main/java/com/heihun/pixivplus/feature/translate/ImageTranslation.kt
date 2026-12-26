@@ -3,6 +3,9 @@ package com.heihun.pixivplus.feature.translate
 import android.app.Activity
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.LayerDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -18,6 +21,7 @@ import com.heihun.pixivplus.core.imagetranslate.MangaPage
 import com.heihun.pixivplus.core.i18n.CommonText as C
 import com.heihun.pixivplus.ui.panel.ChoiceDialog
 import com.heihun.pixivplus.ui.panel.ConfirmDialog
+import com.heihun.pixivplus.ui.panel.OcrSettingsDialog
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import java.io.File
 import java.util.concurrent.Executors
@@ -29,12 +33,27 @@ internal object ImageTranslation {
     private val executor = Executors.newSingleThreadExecutor()
     private var task: TaskHandle? = null
     private var layer: ImageTranslationLayer? = null
-    private var pending: BitmapDrawable? = null
+    private var pending: Drawable? = null
     private var session: MangaSession? = null
-    private var attempted: BitmapDrawable? = null
+    private var attempted: Drawable? = null
     private var batch = false
     private var background: TaskHandle? = null
     private val instance = java.util.UUID.randomUUID().toString()
+
+    // The host can keep the final bitmap inside a transition. Never use the outgoing placeholder.
+    private fun bitmapOf(source: Drawable?): BitmapDrawable? {
+        var current = source
+        repeat(6) {
+            val value = current ?: return null
+            current = when (value) {
+                is BitmapDrawable -> return value.takeIf { it.bitmap?.isRecycled == false }
+                is LayerDrawable -> if (value.numberOfLayers > 0) value.getDrawable(value.numberOfLayers - 1) else null
+                is DrawableWrapper -> value.drawable
+                else -> value.current.takeUnless { it === value }
+            }
+        }
+        return null
+    }
 
     private fun current(activity: Activity): ImageView? {
         val root = activity.window.decorView
@@ -50,7 +69,7 @@ internal object ImageTranslation {
             if (view.visibility != View.VISIBLE || view.alpha <= 0f || !view.getGlobalVisibleRect(rect)) return
             if (view is ViewGroup) {
                 for (i in 0 until view.childCount) visit(view.getChildAt(i))
-            } else if (view is ImageView && view.id == imageId && view.drawable is BitmapDrawable) {
+            } else if (view is ImageView && view.id == imageId && bitmapOf(view.drawable) != null) {
                 if (!fullscreen && (view.parent as? ViewGroup)?.findViewById<View>(restricted)?.visibility != View.GONE) return
                 val area = rect.width() * rect.height()
                 if (area > best) { best = area; candidate = view }
@@ -85,7 +104,7 @@ internal object ImageTranslation {
     private fun source(activity: Activity, image: ImageView): MangaSource {
         MangaSource.resolve(activity, image)?.let { return it }
         // A missing host binding only permits manual translation of the visible bitmap.
-        val version = "$instance:${System.identityHashCode(image.drawable)}:${(image.drawable as? BitmapDrawable)?.bitmap?.generationId}"
+        val version = "$instance:${System.identityHashCode(image.drawable)}:${bitmapOf(image.drawable)?.bitmap?.generationId}"
         return MangaSource(0, listOf(version), 0)
     }
 
@@ -99,10 +118,18 @@ internal object ImageTranslation {
         return MangaSession(activity.applicationContext, work).also { session = it }
     }
 
-    fun title(activity: Activity): String? {
+    private fun requireModels(activity: Activity): Boolean {
+        if (JapaneseModels.ready(File(activity.noBackupFilesDir, "pixivplus-ocr"))) return true
+        clear()
+        OcrSettingsDialog.show(activity)
+        return false
+    }
+
+    fun title(activity: Activity): String {
+        if (session == null) return W.IMAGE_TRANSLATE()
         if (!JapaneseModels.ready(File(activity.noBackupFilesDir, "pixivplus-ocr"))) {
             clear()
-            return null
+            return W.IMAGE_TRANSLATE()
         }
         val image = current(activity)
         val old = layer
@@ -127,16 +154,14 @@ internal object ImageTranslation {
             task != null -> W.IMAGE_CANCEL()
             layer?.showing == true -> W.IMAGE_ORIGINAL()
             layer != null -> W.IMAGE_RESULT()
-            image != null -> W.IMAGE_TRANSLATE()
-            else -> null
+            else -> W.IMAGE_TRANSLATE()
         }
     }
 
     fun click(activity: Activity) {
         val store = ConfigStoreRegistry.store
         if (!store.get(ConfigKeys.TRANSLATE_ENABLED)) return
-        val root = File(activity.noBackupFilesDir, "pixivplus-ocr")
-        if (!JapaneseModels.ready(root)) return message(activity, W.OCR_MISSING())
+        if (!requireModels(activity)) return
         if (task != null) return clear()
         val image = current(activity) ?: return message(activity, W.IMAGE_NOT_READY())
         val active = reader(activity, source(activity, image))
@@ -147,8 +172,8 @@ internal object ImageTranslation {
     }
 
     private fun submit(activity: Activity, image: ImageView, active: MangaSession) {
-        val drawable = image.drawable as? BitmapDrawable ?: return
-        val bitmap = drawable.bitmap ?: return
+        val drawable = image.drawable ?: return message(activity, W.IMAGE_NOT_READY())
+        val bitmap = bitmapOf(drawable)?.bitmap ?: return message(activity, W.IMAGE_NOT_READY())
         val index = active.requested
         cancelPage()
         attempted = drawable
@@ -186,10 +211,10 @@ internal object ImageTranslation {
     }
 
     fun tools(activity: Activity) {
-        if (!ConfigStoreRegistry.store.get(ConfigKeys.TRANSLATE_ENABLED) ||
-            !JapaneseModels.ready(File(activity.noBackupFilesDir, "pixivplus-ocr"))) return
+        if (!ConfigStoreRegistry.store.get(ConfigKeys.TRANSLATE_ENABLED) || !requireModels(activity)) return
         val image = current(activity) ?: return message(activity, W.IMAGE_NOT_READY())
-        val drawable = image.drawable as? BitmapDrawable ?: return
+        val drawable = image.drawable ?: return message(activity, W.IMAGE_NOT_READY())
+        val bitmap = bitmapOf(drawable) ?: return message(activity, W.IMAGE_NOT_READY())
         val work = source(activity, image)
         val active = reader(activity, work)
         val actions = linkedMapOf<String, () -> Unit>()
@@ -204,7 +229,7 @@ internal object ImageTranslation {
                 actions[W.MANGA_TEXT()] = {
                     ConfirmDialog.show(activity, W.MANGA_TEXT(), page.text, C.CLOSE(), selectableMessage = true) {}
                 }
-                actions[W.MANGA_SAVE()] = { runBatch(activity, active, true, page to drawable) }
+                actions[W.MANGA_SAVE()] = { runBatch(activity, active, true, page to bitmap) }
             }
             if (work.urls.size > 1) {
                 fun confirm(label: String, run: () -> Unit) {
@@ -251,7 +276,7 @@ internal object ImageTranslation {
                             val image = current(activity) ?: return@runOnUiThread
                             if (source(activity, image).version != active.work.urls[index]) return@runOnUiThread
                             layer?.dispose()
-                            attempted = image.drawable as? BitmapDrawable
+                            attempted = image.drawable
                             layer = if (page.tiles.isEmpty()) null else ImageTranslationLayer(image, image.drawable, page)
                         }
                     }
