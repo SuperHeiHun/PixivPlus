@@ -64,8 +64,8 @@ android {
         applicationId = "com.heihun.pixivplus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 16
-        versionName = "1.1.5"
+        versionCode = 17
+        versionName = "1.1.6"
 
         buildConfigField("String", "BUILD_FINGERPRINT", "\"${sourceFingerprint.get()}\"")
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
@@ -122,6 +122,7 @@ dependencies {
     compileOnly("de.robv.android.xposed:api:82")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.luckypray:dexkit:2.0.6")
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

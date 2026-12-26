@@ -84,6 +84,7 @@ class TranslationFeature : ConfigurableFeature(
         val DETAIL_ACTIVITIES = listOf(
             "jp.pxv.android.feature.illustviewer.detail.IllustDetailSingleActivity",
             "jp.pxv.android.feature.illustviewer.detail.IllustDetailPagerActivity",
+            ImageTranslation.FULLSCREEN,
             NOVEL_TEXT_ACTIVITY
         )
     }
@@ -102,6 +103,10 @@ class TranslationFeature : ConfigurableFeature(
     override fun hook(host: Host) {
         MenuHooks.installClickHook(host, hookedMethods, displayName) { item ->
             when (item.itemId) {
+                ImageTranslation.ID -> {
+                    currentActivity?.let(ImageTranslation::click)
+                    true
+                }
                 ID_TRANSLATE_CAPTION -> {
                     translateCaption(currentActivity)
                     true
@@ -131,11 +136,19 @@ class TranslationFeature : ConfigurableFeature(
         override fun run() {
             val activity = currentActivity ?: return
             try {
-                if (isEnabled(ConfigStoreRegistry.store)) {
+                if (!isEnabled(ConfigStoreRegistry.store)) {
+                    ImageTranslation.clear()
+                } else {
                     val novel = activity.javaClass.name == NOVEL_TEXT_ACTIVITY
                     for (toolbar in MenuHooks.findToolbars(activity.window?.decorView ?: return)) {
                         val menu = MenuHooks.readMenu(toolbar) ?: continue
-                        var changed = MenuHooks.ensureItem(menu, ID_TRANSLATE_CAPTION, FeatureMenuOrder.TRANSLATE_CAPTION, W.TRANSLATE_CAPTION())
+                        var changed = activity.javaClass.name != ImageTranslation.FULLSCREEN &&
+                            MenuHooks.ensureItem(menu, ID_TRANSLATE_CAPTION, FeatureMenuOrder.TRANSLATE_CAPTION, W.TRANSLATE_CAPTION())
+                        if (!novel) {
+                            val title = ImageTranslation.title(activity)
+                            if (title == null) menu.removeItem(ImageTranslation.ID)
+                            else changed = MenuHooks.ensureItem(menu, ImageTranslation.ID, FeatureMenuOrder.TRANSLATE_IMAGE, title) || changed
+                        }
                         if (novel) {
                             changed = MenuHooks.ensureItem(menu, ID_TRANSLATE_NOVEL, FeatureMenuOrder.TRANSLATE_NOVEL, W.TRANSLATE_NOVEL()) || changed
                             changed = MenuHooks.ensureItem(menu, ID_RESTORE_NOVEL, FeatureMenuOrder.RESTORE_NOVEL, W.SHOW_ORIGINAL()) || changed
@@ -173,7 +186,10 @@ class TranslationFeature : ConfigurableFeature(
                     val activity = param.thisObject as? Activity ?: return
                     if (activity.javaClass.name !in DETAIL_ACTIVITIES) return
                     activity.window?.decorView?.removeCallbacks(pollTask)
-                    if (currentActivity === activity) currentActivity = null
+                    if (currentActivity === activity) {
+                        ImageTranslation.clear()
+                        currentActivity = null
+                    }
                 }
             })
         }

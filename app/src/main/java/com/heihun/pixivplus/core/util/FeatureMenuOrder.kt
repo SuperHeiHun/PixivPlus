@@ -8,6 +8,7 @@ object FeatureMenuOrder {
     const val TRANSLATE_CAPTION = 10100
     const val TRANSLATE_NOVEL = 10101
     const val RESTORE_NOVEL = 10102
+    const val TRANSLATE_IMAGE = 10103
     const val SAVE_ORIGINAL = 10200
     const val SAVE_GIF = 10201
     const val SAVE_PDF = 10210
