@@ -6,6 +6,7 @@ import android.widget.Toast
 import com.heihun.pixivplus.core.i18n.CommonText as C
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.imagetranslate.JapaneseModels
+import com.heihun.pixivplus.core.imagetranslate.ImageService
 import com.heihun.pixivplus.core.imagetranslate.MangaCache
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
@@ -41,6 +42,12 @@ internal object OcrSettingsDialog {
             setPadding(pad, 0, pad, pad)
         }
         val store = ConfigStoreRegistry.store
+        val remote = UiKit.tonalButton(activity, W.MANGA_REMOTE())
+        val vision = UiKit.tonalButton(activity, W.MANGA_VISION())
+        fun refreshUploads() {
+            remote.text = if (ImageService.server(store) == null) W.MANGA_REMOTE() else "${W.MANGA_REMOTE()} · ${W.MANGA_REVOKE()}"
+            vision.text = if (ImageService.vision(store) == null) W.MANGA_VISION() else "${W.MANGA_VISION()} · ${W.MANGA_REVOKE()}"
+        }
         content.addView(UiKit.paragraph(activity, S.IMAGE_TRANSLATE_HINT()))
         val card = UiKit.card(activity)
         card.addView(UiKit.switchRow(activity, S.IMAGE_TRANSLATE_HOLD(), null, store.get(ConfigKeys.IMAGE_TRANSLATE_HOLD)) {
@@ -52,7 +59,10 @@ internal object OcrSettingsDialog {
         })
         card.addView(UiKit.divider(activity, 16, 16))
         card.addView(UiKit.menuRow(activity, S.TRANSLATE_PROVIDER(), S.TRANSLATE_TARGET()) {
-            TranslationSettingsDialog.show(activity) {}
+            TranslationSettingsDialog.show(activity) {
+                store.put(ConfigKeys.VISION_GRANT, "")
+                refreshUploads()
+            }
         })
         content.addView(card)
         content.addView(UiKit.paragraph(activity, W.OCR_HINT()))
@@ -106,6 +116,47 @@ internal object OcrSettingsDialog {
         refresh()
         content.addView(action)
         content.addView(remove)
+        content.addView(UiKit.sectionTitle(activity, W.MANGA_REMOTE()))
+        content.addView(UiKit.paragraph(activity, W.MANGA_SETUP()))
+        val token = UiKit.inputRow(activity, S.TRANSLATE_AI_API_KEY(), store.get(ConfigKeys.MANGA_TOKEN),
+            "Bearer token", password = true) {
+            store.put(ConfigKeys.MANGA_GRANT, "")
+            store.put(ConfigKeys.MANGA_TOKEN, it)
+            refreshUploads()
+        }
+        content.addView(UiKit.inputRow(activity, S.TRANSLATE_AI_BASE_URL(), store.get(ConfigKeys.MANGA_SERVER),
+            "https://example.org", singleLine = true) {
+            store.put(ConfigKeys.MANGA_GRANT, "")
+            (token.getChildAt(1) as? android.widget.EditText)?.text?.clear()
+            store.put(ConfigKeys.MANGA_SERVER, it)
+            refreshUploads()
+        })
+        content.addView(token)
+        fun grant(isVision: Boolean) {
+            val key = if (isVision) ConfigKeys.VISION_GRANT else ConfigKeys.MANGA_GRANT
+            val active = if (isVision) ImageService.vision(store) else ImageService.server(store)
+            if (active != null) {
+                store.put(key, "")
+                refreshUploads()
+                return
+            }
+            val url = if (isVision) ImageService.visionEndpoint(store) else ImageService.endpoint(store.get(ConfigKeys.MANGA_SERVER))
+            if (url == null || (!isVision && store.get(ConfigKeys.MANGA_TOKEN).isBlank())) {
+                Toast.makeText(activity, W.MANGA_SETUP(), Toast.LENGTH_LONG).show()
+                return
+            }
+            val id = if (isVision) ImageService.visionId(store) ?: return else url
+            val detail = if (isVision) "$url\n${store.get(ConfigKeys.TRANSLATE_AI_MODEL)}" else url
+            ConfirmDialog.show(activity, if (isVision) W.MANGA_VISION() else W.MANGA_REMOTE(), "${W.MANGA_UPLOAD()}\n\n$detail") {
+                store.put(key, id)
+                refreshUploads()
+            }
+        }
+        remote.setOnClickListener { grant(false) }
+        vision.setOnClickListener { grant(true) }
+        refreshUploads()
+        content.addView(remote)
+        content.addView(vision)
         content.addView(UiKit.switchRow(activity, W.MANGA_PREFETCH(), null, store.get(ConfigKeys.MANGA_PREFETCH)) {
             store.put(ConfigKeys.MANGA_PREFETCH, it)
         })

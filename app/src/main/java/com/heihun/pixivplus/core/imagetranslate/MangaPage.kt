@@ -19,17 +19,18 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
     }
 
     companion object {
-        fun render(bitmap: Bitmap, regions: List<Region>, direction: String = "auto"): MangaPage {
-            val tiles = regions.map { region ->
+        fun render(bitmap: Bitmap, regions: List<Region>, direction: String = "auto",
+                   blocks: List<ImageService.Block>? = null): MangaPage {
+            val tiles = regions.mapIndexed { index, region ->
                 TaskExecution.check()
                 val box = Rect(region.box).apply {
-                    inset(-2, -2)
+                    if (blocks == null) inset(-2, -2)
                     intersect(0, 0, bitmap.width, bitmap.height)
                 }
                 val w = box.width(); val h = box.height()
                 val src = IntArray(w * h)
                 bitmap.getPixels(src, 0, w, box.left, box.top, w, h)
-                val patch = BubbleMask.repair(src, w, h)
+                val patch = if (blocks == null) BubbleMask.repair(src, w, h) else ImageService.patch(blocks[index], src)
                 val tile = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 if (patch == null) tile.eraseColor(0xe6ffffff.toInt())
                 else tile.setPixels(patch.pixels, 0, w, 0, 0, w, h)

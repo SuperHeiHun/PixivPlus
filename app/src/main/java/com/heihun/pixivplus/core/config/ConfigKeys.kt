@@ -118,6 +118,10 @@ object ConfigKeys {
     val IMAGE_TRANSLATE_HOLD = ConfigKey("image_translate_hold", false, { it.toString() }, { it.toBoolean() })
     val IMAGE_TRANSLATE_MENU = ConfigKey("image_translate_menu", false, { it.toString() }, { it.toBoolean() })
     val MANGA_PREFETCH = ConfigKey("manga_prefetch", false, { it.toString() }, { it.toBoolean() })
+    val MANGA_SERVER = ConfigKey("manga_server", "", { it }, String::trim)
+    val MANGA_TOKEN = ConfigKey("manga_token", "", { it }, String::trim)
+    val MANGA_GRANT = ConfigKey("manga_grant", "", { it }, { it })
+    val VISION_GRANT = ConfigKey("vision_grant", "", { it }, { it })
     val MANGA_DIRECTION = ConfigKey("manga_direction", "auto", { it },
         { value -> value.takeIf { it == "vertical" || it == "horizontal" } ?: "auto" })
 
@@ -174,6 +178,7 @@ object ConfigKeys {
 
     /** 不写入备份文件的敏感 / 设备相关配置；恢复时保留本机现有值。 */
     val LOCAL_ONLY_NAMES = setOf(
+        MANGA_SERVER.name, MANGA_TOKEN.name, MANGA_GRANT.name, VISION_GRANT.name,
         UI_LANGUAGE.name,
         PROXY_PASSWORD.name,
         WEBDAV_PASSWORD.name,

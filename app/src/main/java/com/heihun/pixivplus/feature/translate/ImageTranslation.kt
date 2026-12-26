@@ -13,6 +13,7 @@ import android.widget.Toast
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.imagetranslate.JapaneseModels
+import com.heihun.pixivplus.core.imagetranslate.ImageService
 import com.heihun.pixivplus.core.task.TaskHandle
 import com.heihun.pixivplus.core.task.TaskKind
 import com.heihun.pixivplus.core.task.TaskManager
@@ -118,8 +119,11 @@ internal object ImageTranslation {
         return MangaSession(activity.applicationContext, work).also { session = it }
     }
 
+    private fun ready(activity: Activity) = ImageService.server(ConfigStoreRegistry.store) != null ||
+        JapaneseModels.ready(File(activity.noBackupFilesDir, "pixivplus-ocr"))
+
     private fun requireModels(activity: Activity): Boolean {
-        if (JapaneseModels.ready(File(activity.noBackupFilesDir, "pixivplus-ocr"))) return true
+        if (ready(activity)) return true
         clear()
         OcrSettingsDialog.show(activity)
         return false
@@ -127,7 +131,7 @@ internal object ImageTranslation {
 
     fun title(activity: Activity): String {
         if (session == null) return W.IMAGE_TRANSLATE()
-        if (!JapaneseModels.ready(File(activity.noBackupFilesDir, "pixivplus-ocr"))) {
+        if (!ready(activity)) {
             clear()
             return W.IMAGE_TRANSLATE()
         }
@@ -181,7 +185,7 @@ internal object ImageTranslation {
                     !enabled() || image.drawable !== drawable ||
                     current(activity) !== image || source(activity, image).version != active.work.urls[index]) return@runOnUiThread
                 val page = result.getOrNull() ?: return@runOnUiThread message(activity,
-                    if (result.exceptionOrNull()?.message == W.TRANSLATION_REQUEST_FAILED()) W.TRANSLATION_REQUEST_FAILED() else W.OCR_FAILURE())
+                    result.exceptionOrNull()?.message?.takeIf { it == W.TRANSLATION_REQUEST_FAILED() || it == W.MANGA_REMOTE_ERROR() } ?: W.OCR_FAILURE())
                 if (page.tiles.isEmpty()) message(activity, W.IMAGE_NO_TEXT())
                 else layer = ImageTranslationLayer(image, drawable, page)
                 if (active.canPrefetch()) prefetch(activity, active, index + 1)

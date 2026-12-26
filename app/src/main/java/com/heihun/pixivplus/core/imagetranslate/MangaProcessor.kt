@@ -21,9 +21,15 @@ internal class MangaProcessor(private val context: Context, private val store: C
     private val settings = MangaCache.key(store.get(K.TRANSLATE_TARGET), store.get(K.TRANSLATE_PROVIDER),
         if (ai) store.get(K.TRANSLATE_AI_BASE_URL) else "", if (ai) store.get(K.TRANSLATE_AI_MODEL) else "")
     private val direction = store.get(K.MANGA_DIRECTION)
+    private val server = ImageService.server(store)
+    private val vision = ImageService.vision(store)
+    private inline fun <T> remote(call: () -> T): T = try { call() } catch (_: Exception) {
+        TaskExecution.check()
+        error(W.MANGA_REMOTE_ERROR())
+    }
 
     fun pageKey(version: String, previous: String) = MangaCache.key("page-v2", version, settings,
-        if (ai) previous.takeLast(600) else "", direction)
+        if (ai) previous.takeLast(600) else "", direction, server.orEmpty(), vision.orEmpty())
 
     fun process(version: String, previous: String, source: () -> Bitmap): MangaPage {
         TaskExecution.check()
@@ -31,18 +37,23 @@ internal class MangaProcessor(private val context: Context, private val store: C
         cache.page(pageKey)?.let { return it }
         val bitmap = source()
         val w = bitmap.width; val h = bitmap.height
-        val ocr = MangaCache.key("jpn+jpn_vert:4.1.0-v2", version)
-        val original = cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap).also {
+        val blocks = server?.let { remote { ImageService.recognize(store, it, bitmap) } }
+        val ocr = MangaCache.key(server ?: "jpn+jpn_vert:4.1.0-v2", version)
+        val original = blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap).also {
             if (it.isNotEmpty()) cache.store(ocr, w, h, it)
         }
         if (original.isEmpty()) return MangaPage(w, h, emptyList(), "")
         TaskExecution.check()
-        val translation = MangaCache.key(ocr, settings, if (ai) previous.takeLast(600) else "",
+        val translation = MangaCache.key(ocr, settings, vision.orEmpty(), if (ai) previous.takeLast(600) else "",
             *original.map { it.text }.toTypedArray())
-        val translated = cache.regions(translation, w, h) ?: MangaText.translate(store, original, previous).also {
+        val cached = cache.regions(translation, w, h)?.takeIf { it.size == original.size }
+        val translated = cached?.mapIndexed { i, line -> original[i].copy(text = line.text) } ?: (if (vision != null)
+            remote { ImageService.translate(store, vision, bitmap, original, previous) }
+            else MangaText.translate(store, original, previous)).also {
             cache.store(translation, w, h, it)
         }
-        return MangaPage.render(bitmap, translated, direction).also { cache.storePage(pageKey, it) }
+        return (if (blocks == null) MangaPage.render(bitmap, translated, direction)
+            else remote { MangaPage.render(bitmap, translated, direction, blocks) }).also { cache.storePage(pageKey, it) }
     }
 
     fun download(url: String): Bitmap {
