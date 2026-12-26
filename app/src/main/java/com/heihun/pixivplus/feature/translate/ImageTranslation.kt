@@ -16,7 +16,8 @@ import com.heihun.pixivplus.core.task.TaskExecution
 import com.heihun.pixivplus.core.task.TaskHandle
 import com.heihun.pixivplus.core.task.TaskKind
 import com.heihun.pixivplus.core.task.TaskManager
-import com.heihun.pixivplus.core.translate.Translator
+import com.heihun.pixivplus.core.imagetranslate.MangaPage
+import com.heihun.pixivplus.core.imagetranslate.MangaText
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import java.io.File
 import java.util.concurrent.Executors
@@ -110,13 +111,7 @@ internal object ImageTranslation {
                     failure = W.IMAGE_NO_TEXT()
                     check(regions.isNotEmpty()) { failure }
                     failure = W.TRANSLATION_REQUEST_FAILED()
-                    val translated = regions.mapIndexed { index, region ->
-                        TaskExecution.progress(W.TRANSLATING(), index + 1, regions.size)
-                        val text = Translator.translate(store, region.text).text
-                        check(!text.isNullOrBlank()) { failure }
-                        region.copy(text = text)
-                    }
-                    sample to translated
+                    MangaPage.render(sample, MangaText.translate(store, regions))
                 }
             }
             activity.runOnUiThread {
@@ -125,8 +120,8 @@ internal object ImageTranslation {
                 pending = null
                 if (activity.isFinishing || activity.isDestroyed || handle.token.isCancelled ||
                     !store.get(ConfigKeys.TRANSLATE_ENABLED) || image.drawable !== source || current(activity) !== image) return@runOnUiThread
-                val (sample, regions) = result.getOrNull() ?: return@runOnUiThread message(failure)
-                layer = ImageTranslationLayer(image, source, sample, regions)
+                val page = result.getOrNull() ?: return@runOnUiThread message(failure)
+                layer = ImageTranslationLayer(image, source, page)
             }
         }
     }

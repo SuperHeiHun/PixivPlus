@@ -164,7 +164,10 @@ object Translator {
     }
 
     /** OpenAI Chat Completions-compatible request. AI errors are surfaced without Google fallback. */
-    private fun requestOpenAiChunk(store: ConfigStore, target: String, chunk: String): String? {
+    internal fun requestOpenAiPage(store: ConfigStore, page: String): String? =
+        requestOpenAiChunk(store, targetOf(store).code, page, manga = true)
+
+    private fun requestOpenAiChunk(store: ConfigStore, target: String, chunk: String, manga: Boolean = false): String? {
         val baseUrl = store.get(ConfigKeys.TRANSLATE_AI_BASE_URL)
         val model = TranslationProvider.normalizeModel(store.get(ConfigKeys.TRANSLATE_AI_MODEL))
         val apiKey = TranslationProvider.normalizeApiKey(store.get(ConfigKeys.TRANSLATE_AI_API_KEY))
@@ -187,7 +190,7 @@ object Translator {
                     "Accept" to "application/json",
                     "Content-Type" to "application/json; charset=UTF-8"
                 ),
-                body = OpenAiTranslationPolicy.requestBody(model, target, chunk).toByteArray(Charsets.UTF_8),
+                body = OpenAiTranslationPolicy.requestBody(model, target, chunk, manga).toByteArray(Charsets.UTF_8),
                 maxBodyChars = 2 * 1024 * 1024,
                 connectTimeoutMs = 10000,
                 readTimeoutMs = 60000

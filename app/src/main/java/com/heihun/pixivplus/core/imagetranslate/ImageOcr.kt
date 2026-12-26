@@ -44,6 +44,49 @@ internal object ImageOcr {
             if (selected.none { Rect.intersects(it.box, region.box) }) selected.add(region)
             if (selected.size == 40) break
         }
-        return selected.sortedWith(compareBy<Region> { it.box.top }.thenByDescending { it.box.right })
+        return group(selected, bitmap)
+    }
+
+    private fun group(input: List<Region>, bitmap: Bitmap): List<Region> {
+        val remaining = input.sortedWith(compareBy<Region> { it.box.top }.thenByDescending { it.box.right }).toMutableList()
+        val output = mutableListOf<Region>()
+        while (remaining.isNotEmpty()) {
+            val first = remaining.removeAt(0)
+            val vertical = first.box.height() > first.box.width()
+            val parts = mutableListOf(first)
+            val bounds = Rect(first.box)
+            val thickness = minOf(bounds.width(), bounds.height())
+            // Merge aligned lines only across a clear gutter; never cross a bubble outline.
+            for (next in remaining.toList()) {
+                val b = next.box
+                if ((b.height() > b.width()) != vertical) continue
+                val gap = if (vertical) maxOf(b.left - bounds.right, bounds.left - b.right) else b.top - bounds.bottom
+                if (gap !in 0..(thickness / 2)) continue
+                val start = if (vertical) maxOf(bounds.top, b.top) else maxOf(bounds.left, b.left)
+                val end = if (vertical) minOf(bounds.bottom, b.bottom) else minOf(bounds.right, b.right)
+                if (end - start < thickness || end - start < (if (vertical) b.height() else b.width()) * 0.6) continue
+                val between = if (vertical) minOf(bounds.right, b.right) else bounds.bottom
+                if ((between until between + gap).any { p ->
+                        val c = if (vertical) bitmap.getPixel(p, (start + end) / 2) else bitmap.getPixel((start + end) / 2, p)
+                        android.graphics.Color.green(c) < 200
+                    }) continue
+                val union = Rect(bounds).apply { union(b) }
+                if (union.width() * union.height() > bitmap.width * bitmap.height / 3 ||
+                    (remaining + output).any { it !== next && Rect.intersects(union, it.box) }) continue
+                bounds.set(union)
+                parts.add(next)
+                remaining.remove(next)
+            }
+            if (vertical) parts.sortByDescending { it.box.right }
+            output += Region(bounds, parts.joinToString("") { it.text }, parts.minOf { it.confidence })
+        }
+        val sorted = mutableListOf<Region>()
+        while (output.isNotEmpty()) {
+            val top = output.minBy { it.box.top }.box
+            val row = output.filter { it.box.top <= top.centerY() }.sortedByDescending { it.box.right }
+            sorted.addAll(row)
+            output.removeAll(row.toSet())
+        }
+        return sorted
     }
 }
