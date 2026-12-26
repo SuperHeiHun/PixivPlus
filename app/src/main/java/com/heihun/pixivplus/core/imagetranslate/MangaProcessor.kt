@@ -1,0 +1,82 @@
+package com.heihun.pixivplus.core.imagetranslate
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import com.heihun.pixivplus.core.config.ConfigKeys as K
+import com.heihun.pixivplus.core.config.ConfigStore
+import com.heihun.pixivplus.core.i18n.WorkText as W
+import com.heihun.pixivplus.core.media.MediaRepository
+import com.heihun.pixivplus.core.media.OutputTransaction
+import com.heihun.pixivplus.core.media.SavedFile
+import com.heihun.pixivplus.core.task.TaskExecution
+import com.heihun.pixivplus.core.translate.TranslationProvider
+import java.io.File
+
+internal class MangaProcessor(private val context: Context, private val store: ConfigStore) {
+    private val cache = MangaCache(File(context.cacheDir, "pixivplus-manga"))
+    private val root = File(context.noBackupFilesDir, "pixivplus-ocr")
+    private val ai = store.get(K.TRANSLATE_PROVIDER) == TranslationProvider.OPENAI_CHAT
+    private val settings = MangaCache.key(store.get(K.TRANSLATE_TARGET), store.get(K.TRANSLATE_PROVIDER),
+        if (ai) store.get(K.TRANSLATE_AI_BASE_URL) else "", if (ai) store.get(K.TRANSLATE_AI_MODEL) else "")
+    private val direction = store.get(K.MANGA_DIRECTION)
+
+    fun pageKey(version: String, previous: String) = MangaCache.key("page-v1", version, settings,
+        if (ai) previous.takeLast(600) else "", direction)
+
+    fun process(version: String, previous: String, source: () -> Bitmap): MangaPage {
+        TaskExecution.check()
+        val pageKey = pageKey(version, previous)
+        cache.page(pageKey)?.let { return it }
+        val bitmap = source()
+        val w = bitmap.width; val h = bitmap.height
+        val ocr = MangaCache.key("jpn+jpn_vert:4.1.0-v1", version)
+        val original = cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap).also {
+            if (it.isNotEmpty()) cache.store(ocr, w, h, it)
+        }
+        if (original.isEmpty()) return MangaPage(w, h, emptyList(), "")
+        TaskExecution.check()
+        val translation = MangaCache.key(ocr, settings, if (ai) previous.takeLast(600) else "",
+            *original.map { it.text }.toTypedArray())
+        val translated = cache.regions(translation, w, h) ?: MangaText.translate(store, original, previous).also {
+            cache.store(translation, w, h, it)
+        }
+        return MangaPage.render(bitmap, translated, direction).also { cache.storePage(pageKey, it) }
+    }
+
+    fun download(url: String): Bitmap {
+        val file = File.createTempFile("plp-manga", ".tmp", context.cacheDir)
+        try {
+            MediaRepository.download(store, url, file)
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, opts)
+            check(opts.outWidth > 0 && opts.outHeight > 0)
+            while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize.coerceAtLeast(1) > 3000)
+                opts.inSampleSize = opts.inSampleSize.coerceAtLeast(1) * 2
+            opts.inJustDecodeBounds = false
+            return sample(checkNotNull(BitmapFactory.decodeFile(file.path, opts)))
+        } finally { file.delete() }
+    }
+
+    fun sample(bitmap: Bitmap): Bitmap {
+        check(!bitmap.isRecycled && minOf(bitmap.width, bitmap.height) >= 80) { W.IMAGE_NOT_READY() }
+        val scale = minOf(1.0, 1920.0 / maxOf(bitmap.width, bitmap.height))
+        val reduced = Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
+            (bitmap.height * scale).toInt().coerceAtLeast(1), true)
+        return if (reduced !== bitmap && reduced.isMutable && reduced.config == Bitmap.Config.ARGB_8888) reduced
+            else checkNotNull(reduced.copy(Bitmap.Config.ARGB_8888, true))
+    }
+
+    /** Only the private working bitmap may be passed in. Host-owned bitmaps must never be painted on. */
+    fun save(out: OutputTransaction, folder: OutputTransaction.Directory, name: String, bitmap: Bitmap,
+             page: MangaPage): SavedFile {
+        TaskExecution.check()
+        page.draw(Canvas(bitmap), bitmap.width, bitmap.height)
+        val file = File.createTempFile("plp-page", ".png", context.cacheDir)
+        try {
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            return out.write(folder, "$name.png", "image/png") { file.inputStream() }
+        } finally { file.delete() }
+    }
+}

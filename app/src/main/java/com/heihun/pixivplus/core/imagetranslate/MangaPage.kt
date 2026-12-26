@@ -65,7 +65,7 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
             }
             paint.textAlign = Paint.Align.CENTER
             val rows = h / low
-            val columns = (glyphs.size + rows - 1) / rows
+            val columns = ((glyphs.size + rows - 1) / rows).coerceAtLeast(1)
             val balanced = (glyphs.size + columns - 1) / columns
             val baseline = (canvas.height - (balanced - 1) * low - paint.ascent() - paint.descent()) / 2f
             glyphs.forEachIndexed { index, cp ->

@@ -115,6 +115,9 @@ object ConfigKeys {
 
     /** 简介与小说翻译总开关。 */
     val TRANSLATE_ENABLED = ConfigKey("translate_enabled", false, { it.toString() }, { it.toBoolean() })
+    val MANGA_PREFETCH = ConfigKey("manga_prefetch", false, { it.toString() }, { it.toBoolean() })
+    val MANGA_DIRECTION = ConfigKey("manga_direction", "auto", { it },
+        { value -> value.takeIf { it == "vertical" || it == "horizontal" } ?: "auto" })
 
     /** 翻译后端：google（默认）或 openai_chat（标准 Chat Completions 兼容接口）。 */
     val TRANSLATE_PROVIDER = ConfigKey("translate_provider", "google",

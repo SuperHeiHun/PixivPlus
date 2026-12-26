@@ -5,6 +5,9 @@ import android.widget.Toast
 import com.heihun.pixivplus.core.i18n.CommonText as C
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.imagetranslate.JapaneseModels
+import com.heihun.pixivplus.core.imagetranslate.MangaCache
+import com.heihun.pixivplus.core.config.ConfigKeys
+import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.ui.UiKit
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -77,6 +80,29 @@ internal object OcrSettingsDialog {
         refresh()
         content.addView(action)
         content.addView(remove)
+        val store = ConfigStoreRegistry.store
+        content.addView(UiKit.switchRow(activity, W.MANGA_PREFETCH(), null, store.get(ConfigKeys.MANGA_PREFETCH)) {
+            store.put(ConfigKeys.MANGA_PREFETCH, it)
+        })
+        val modes = listOf("auto", "horizontal", "vertical")
+        val labels = listOf(W.MANGA_AUTO(), W.MANGA_HORIZONTAL(), W.MANGA_VERTICAL())
+        fun selected() = modes.indexOf(store.get(ConfigKeys.MANGA_DIRECTION)).coerceAtLeast(0)
+        content.addView(UiKit.tonalButton(activity, "${W.MANGA_LAYOUT()} · ${labels[selected()]}").apply {
+            setOnClickListener {
+                ChoiceDialog.show(activity, W.MANGA_LAYOUT(), labels, selected()) { which ->
+                    store.put(ConfigKeys.MANGA_DIRECTION, modes[which])
+                    text = "${W.MANGA_LAYOUT()} · ${labels[which]}"
+                }
+            }
+        })
+        content.addView(UiKit.dangerButtonRow(activity, W.MANGA_CACHE()) {
+            thread(name = "plp-manga-clear") {
+                val cleared = MangaCache(File(activity.cacheDir, "pixivplus-manga")).clear()
+                activity.runOnUiThread {
+                    if (dialog.isShowing) Toast.makeText(activity, if (cleared) C.CLEARED() else C.UNKNOWN_ERROR(), Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
         surface.addView(UiKit.maxHeightScroll(activity, 440).apply { addView(content) })
         dialog.setOnDismissListener { cancel.set(true) }
         dialog.setContentView(surface)

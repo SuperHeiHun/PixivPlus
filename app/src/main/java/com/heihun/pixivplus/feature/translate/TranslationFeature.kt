@@ -101,8 +101,13 @@ class TranslationFeature : ConfigurableFeature(
     }
 
     override fun hook(host: Host) {
+        runCatching { MangaSource.install(host) }.onFailure { ModuleLog.w(displayName, "image binding unavailable", it) }
         MenuHooks.installClickHook(host, hookedMethods, displayName) { item ->
             when (item.itemId) {
+                ImageTranslation.TOOLS -> {
+                    currentActivity?.let(ImageTranslation::tools)
+                    true
+                }
                 ImageTranslation.ID -> {
                     currentActivity?.let(ImageTranslation::click)
                     true
@@ -146,6 +151,8 @@ class TranslationFeature : ConfigurableFeature(
                             MenuHooks.ensureItem(menu, ID_TRANSLATE_CAPTION, FeatureMenuOrder.TRANSLATE_CAPTION, W.TRANSLATE_CAPTION())
                         if (!novel) {
                             val title = ImageTranslation.title(activity)
+                            if (title == null) menu.removeItem(ImageTranslation.TOOLS)
+                            else MenuHooks.ensureItem(menu, ImageTranslation.TOOLS, FeatureMenuOrder.TRANSLATE_IMAGE + 1, W.MANGA_TOOLS())
                             if (title == null) menu.removeItem(ImageTranslation.ID)
                             else changed = MenuHooks.ensureItem(menu, ImageTranslation.ID, FeatureMenuOrder.TRANSLATE_IMAGE, title) || changed
                         }
