@@ -26,7 +26,7 @@ internal object JapaneseModels {
     const val FAST = "tessdata_fast:4.1.0"
     val downloadBytes = models.sumOf { it.size }
     // Include a possible interrupted upgrade and a full replacement in the disk budget.
-    val peakBytes = downloadBytes * 2 + legacy.sumOf { it.size } + NarModels.MAX_BYTES * 2
+    val peakBytes = (downloadBytes + legacy.sumOf { it.size } + NarModels.MAX_BYTES) * 2
     init { check(peakBytes <= 200L * 1024 * 1024) }
 
     fun directory(root: File, version: String) = if (version == BEST) File(root, "best") else root
@@ -39,8 +39,17 @@ internal object JapaneseModels {
 
     fun ready(root: File) = version(root) != null
 
-    fun hasFiles(root: File) = listOf(root, directory(root, BEST)).any { dir ->
-        models.any { it.file(dir).exists() || File(it.file(dir).path + ".part").exists() }
+    private fun pair(version: String) = when (version) {
+        BEST -> models
+        FAST -> legacy
+        else -> error("Unknown OCR version")
+    }
+
+    fun ready(root: File, version: String) = pair(version).all { it.file(directory(root, version)).length() == it.size }
+
+    fun hasFiles(root: File, version: String) = pair(version).any {
+        val file = it.file(directory(root, version))
+        file.exists() || File(file.path + ".part").exists()
     }
 
     fun verify(root: File, version: String? = version(root)): Boolean {
@@ -67,6 +76,11 @@ internal object JapaneseModels {
         clearFiles(directory(root, BEST))
     }
 
+    @Synchronized fun remove(root: File, version: String) {
+        require(version == FAST || version == BEST)
+        clearFiles(directory(root, version))
+    }
+
     private fun clearFiles(dir: File) {
         models.forEach {
             val target = it.file(dir)
@@ -76,13 +90,14 @@ internal object JapaneseModels {
     }
 
     // Only called by the explicit settings action. Never fetch from the recognition path.
-    @Synchronized fun download(root: File, progress: (Int) -> Unit) {
-        val total = downloadBytes
-        val destination = directory(root, BEST)
+    @Synchronized fun download(root: File, version: String, progress: (Int) -> Unit) {
+        val selected = pair(version)
+        val total = selected.sumOf { it.size }
+        val destination = directory(root, version)
         var done = 0L
-        for (model in models) {
+        for (model in selected) {
             progress((done * 100 / total).toInt())
-            val url = URL("https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/4.1.0/${model.name}.traineddata")
+            val url = URL("https://raw.githubusercontent.com/tesseract-ocr/${version.replace(':', '/')}/${model.name}.traineddata")
             val connection = url.openConnection() as HttpsURLConnection
             try {
                 connection.connectTimeout = 15000
@@ -97,8 +112,7 @@ internal object JapaneseModels {
                 done += model.size
             } finally { connection.disconnect() }
         }
-        check(verify(root, BEST))
-        clearFiles(root)
+        check(verify(root, version))
     }
 
     internal fun install(root: File, model: Model, input: InputStream, progress: (Long) -> Unit) {

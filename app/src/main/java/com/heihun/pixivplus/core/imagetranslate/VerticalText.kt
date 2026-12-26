@@ -12,7 +12,23 @@ internal object VerticalText {
         }
     }
 
-    fun columns(pixels: IntArray, width: Int, height: Int): List<Box> {
+    fun candidates(pixels: IntArray, width: Int, height: Int): List<Box> {
+        val glyphs = glyphs(pixels, width, height)
+        fun Box.transpose() = Box(t, l, b, r)
+        val vertical = lines(glyphs, width, height, 2)
+        val horizontal = lines(glyphs.map { it.transpose() }.sortedBy { it.t }, height, width, 2).map { it.transpose() }
+        val result = mutableListOf<Box>()
+        for (box in (vertical + horizontal).sortedByDescending { maxOf(it.w, it.h) }) {
+            if (box.w * box.h > width * height / 3 || result.any { it.duplicates(box) }) continue
+            result.add(box)
+            if (result.size == 40) break
+        }
+        return result
+    }
+
+    fun columns(pixels: IntArray, width: Int, height: Int) = lines(glyphs(pixels, width, height), width, height, 3)
+
+    private fun glyphs(pixels: IntArray, width: Int, height: Int): List<Box> {
         val ink = BooleanArray(pixels.size) { (pixels[it] ushr 8 and 255) < 145 }
         val queue = IntArray(pixels.size)
         val glyphs = mutableListOf<Box>()
@@ -39,6 +55,10 @@ internal object VerticalText {
             if (h in 7..96 && w in 5..96 && w * 2 >= h && w <= h * 2 &&
                 tail in (w * h / 8)..(w * h * 4 / 5)) glyphs.add(Box(l, t, r, b))
         }
+        return glyphs
+    }
+
+    private fun lines(glyphs: List<Box>, width: Int, height: Int, minimum: Int): List<Box> {
         val columns = mutableListOf<Box>()
         val used = BooleanArray(glyphs.size)
         for ((index, first) in glyphs.withIndex()) {
@@ -54,7 +74,7 @@ internal object VerticalText {
                 hits.add(i)
                 bottom = g.b
             }
-            if (hits.size < 3) continue
+            if (hits.size < minimum) continue
             hits.forEach { used[it] = true }
             val pad = size / 4
             columns.add(Box((hits.minOf { glyphs[it].l } - pad).coerceAtLeast(0),

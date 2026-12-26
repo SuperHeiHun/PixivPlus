@@ -12,7 +12,7 @@ import android.widget.ImageView
 import android.widget.Toast
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.i18n.WorkText as W
-import com.heihun.pixivplus.core.imagetranslate.JapaneseModels
+import com.heihun.pixivplus.core.imagetranslate.OcrMode
 import com.heihun.pixivplus.core.imagetranslate.ImageService
 import com.heihun.pixivplus.core.task.TaskHandle
 import com.heihun.pixivplus.core.task.TaskKind
@@ -111,7 +111,7 @@ internal object ImageTranslation {
 
     private fun reader(activity: Activity, work: MangaSource): MangaSession {
         val old = session
-        if (old != null && old.work.id == work.id && old.work.urls == work.urls) {
+        if (old != null && old.work.id == work.id && old.work.urls == work.urls && old.matchesRecognitionSettings()) {
             old.requested = work.index
             return old
         }
@@ -120,7 +120,7 @@ internal object ImageTranslation {
     }
 
     private fun ready(activity: Activity) = ImageService.server(ConfigStoreRegistry.store) != null ||
-        JapaneseModels.ready(File(activity.noBackupFilesDir, "pixivplus-ocr"))
+        File(activity.noBackupFilesDir, "pixivplus-ocr").let { OcrMode.selected(it, ConfigStoreRegistry.store).ready(it) }
 
     private fun requireModels(activity: Activity): Boolean {
         if (ready(activity)) return true
@@ -220,6 +220,14 @@ internal object ImageTranslation {
             background?.let { TaskManager.cancel(it.record.id) }
         }
         if (task == null) {
+            if (ImageService.server(ConfigStoreRegistry.store) == null) actions[W.OCR_MODE()] = {
+                OcrSettingsDialog.choose(activity, true) {
+                    if (session === active && current(activity)?.drawable === drawable && task == null) {
+                        clear()
+                        if (ready(activity)) click(activity)
+                    }
+                }
+            } else actions[W.OCR_MODE()] = { OcrSettingsDialog.show(activity) }
             val page = layer?.takeIf { it.source === drawable && !it.disposed }?.page
             if (page != null) {
                 actions[W.MANGA_TEXT()] = {

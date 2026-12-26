@@ -18,6 +18,9 @@ class VerticalTextTest {
         assertEquals(2, boxes.size)
         assertEquals(0, boxes.minOf { it.l })
         assertFalse(boxes.first().duplicates(boxes.last()))
+        val candidates = VerticalText.candidates(pixels, 100, 100)
+        assertTrue(candidates.any { it.w > it.h && it.t <= 70 && it.r >= 91 })
+        assertTrue(candidates.any { it.h > it.w && it.l == 0 })
     }
 
     @Test fun onlySubstantialOverlapIsDuplicate() {

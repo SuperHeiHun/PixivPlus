@@ -18,6 +18,7 @@ import com.heihun.pixivplus.feature.ConfigStoreRegistry
 internal class MangaSession(private val context: Context, val work: MangaSource) {
     private val store = ConfigStoreRegistry.store
     private val processor = MangaProcessor(context, store)
+    fun matchesRecognitionSettings() = processor.matchesRecognitionSettings()
     private val previous = mutableMapOf<Int, String>()
     private val endings = mutableMapOf<Int, String>()
     @Volatile var requested = work.index

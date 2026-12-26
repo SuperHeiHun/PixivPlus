@@ -7,6 +7,7 @@ import com.heihun.pixivplus.core.i18n.CommonText as C
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.imagetranslate.JapaneseModels
 import com.heihun.pixivplus.core.imagetranslate.NarModels
+import com.heihun.pixivplus.core.imagetranslate.OcrMode
 import com.heihun.pixivplus.core.imagetranslate.ImageService
 import com.heihun.pixivplus.core.imagetranslate.MangaCache
 import com.heihun.pixivplus.core.config.ConfigKeys
@@ -18,6 +19,28 @@ import kotlin.concurrent.thread
 
 internal object OcrSettingsDialog {
     private val busy = AtomicBoolean()
+
+    private fun OcrMode.label(): String = when (this) {
+        OcrMode.BEST -> W.OCR_BEST()
+        OcrMode.FAST -> W.OCR_FAST()
+        OcrMode.NAR -> W.NAR_TITLE()
+        OcrMode.BEST_NAR -> W.OCR_BEST() + " + NAR"
+        OcrMode.FAST_NAR -> W.OCR_FAST() + " + NAR"
+    }
+
+    fun choose(activity: Activity, preview: Boolean, changed: () -> Unit) {
+        val store = ConfigStoreRegistry.store
+        val root = File(activity.noBackupFilesDir, "pixivplus-ocr")
+        val modes = OcrMode.entries
+        val selected = OcrMode.selected(root, store)
+        val options = modes.map { it.label() + if (it.ready(root)) "" else " · ${W.OCR_REQUIRED()}" }
+        ChoiceDialog.show(activity, W.OCR_MODE(), options, modes.indexOf(selected), W.OCR_MODE_HINT()) { index ->
+            val mode = modes[index]
+            store.put(ConfigKeys.MANGA_OCR_MODE, mode.name)
+            changed()
+            if (preview && !mode.ready(root)) show(activity)
+        }
+    }
 
     fun show(activity: Activity) {
         if (com.heihun.pixivplus.ui.AuthorBlacklistActivity.open(activity, image = true)) return
@@ -66,28 +89,41 @@ internal object OcrSettingsDialog {
             }
         })
         content.addView(card)
+        content.addView(UiKit.sectionTitle(activity, W.OCR_MODE()))
+        val picker = UiKit.tonalButton(activity, "")
+        fun refreshMode() {
+            val mode = OcrMode.selected(root, store)
+            picker.text = mode.label() + if (mode.ready(root)) " ▾" else " · ${W.OCR_REQUIRED()} ▾"
+        }
+        picker.setOnClickListener { choose(activity, false, ::refreshMode) }
+        refreshMode()
+        content.addView(picker)
         content.addView(UiKit.paragraph(activity, W.OCR_HINT()))
-        modelControls(activity, content, root, cancel, false)
-        content.addView(UiKit.switchRow(activity, W.NAR_TITLE(), W.NAR_HINT(), store.get(ConfigKeys.MANGA_NAR)) {
-            store.put(ConfigKeys.MANGA_NAR, it)
-        })
-        modelControls(activity, content, root, cancel, true)
+        modelControls(activity, content, root, cancel, OcrMode.BEST, ::refreshMode)
+        modelControls(activity, content, root, cancel, OcrMode.FAST, ::refreshMode)
+        content.addView(UiKit.paragraph(activity, W.NAR_HINT()))
+        modelControls(activity, content, root, cancel, OcrMode.NAR, ::refreshMode)
         addOptions(activity, content, remote, vision, ::refreshUploads)
         return content
     }
 
     private fun modelControls(activity: Activity, content: android.widget.LinearLayout, root: File,
-                              cancel: AtomicBoolean, nar: Boolean) {
-        val action = UiKit.filledButton(activity, if (nar) W.NAR_DOWNLOAD() else W.OCR_DOWNLOAD())
-        val remove = UiKit.dangerTextButton(activity, if (nar) W.NAR_REMOVE() else W.OCR_REMOVE())
+                              cancel: AtomicBoolean, mode: OcrMode, refreshMode: () -> Unit) {
+        val version = mode.version
+        val size = when (mode) {
+            OcrMode.BEST -> "27.33 MiB"
+            OcrMode.FAST -> "5.25 MiB"
+            else -> "29.99 MiB"
+        }
+        content.addView(UiKit.cardSectionTitle(activity, "${mode.label()} · $size"))
+        val action = UiKit.filledButton(activity, W.OCR_DOWNLOAD())
+        val remove = UiKit.dangerTextButton(activity, W.OCR_REMOVE())
         fun refresh() {
-            val partial = if (nar) NarModels.present(root) else JapaneseModels.hasFiles(root)
-            action.text = if (nar) {
-                if (NarModels.ready(root)) W.NAR_INSTALLED() else W.NAR_DOWNLOAD()
-            } else when (JapaneseModels.version(root)) {
-                JapaneseModels.BEST -> W.OCR_INSTALLED()
-                JapaneseModels.FAST -> W.OCR_UPGRADE()
-                else -> if (partial) W.OCR_PARTIAL() else W.OCR_DOWNLOAD()
+            val partial = if (version == null) NarModels.present(root) else JapaneseModels.hasFiles(root, version)
+            action.text = when {
+                mode.ready(root) -> W.OCR_INSTALLED()
+                partial -> W.OCR_PARTIAL()
+                else -> W.OCR_DOWNLOAD()
             }
             action.isEnabled = true
             remove.visibility = if (partial)
@@ -105,7 +141,7 @@ internal object OcrSettingsDialog {
             thread(name = "plp-models") {
                 val result = runCatching {
                     if (delete) {
-                        if (nar) NarModels.remove(root) else JapaneseModels.remove(root)
+                        if (version == null) NarModels.remove(root) else JapaneseModels.remove(root, version)
                     } else {
                         var last = -1
                         val progress = { percent: Int ->
@@ -115,7 +151,7 @@ internal object OcrSettingsDialog {
                                 activity.runOnUiThread { action.text = "${C.CANCEL()} · $percent%" }
                             }
                         }
-                        if (nar) NarModels.download(root, progress) else JapaneseModels.download(root, progress)
+                        if (version == null) NarModels.download(root, progress) else JapaneseModels.download(root, version, progress)
                     }
                 }
                 busy.set(false)
@@ -123,6 +159,7 @@ internal object OcrSettingsDialog {
                     running = false
                     if (!content.isAttachedToWindow) return@runOnUiThread
                     refresh()
+                    refreshMode()
                     if (result.isFailure) Toast.makeText(activity,
                         if (cancel.get()) C.CANCELLED() else W.OCR_DOWNLOAD_FAILED(), Toast.LENGTH_LONG).show()
                 }

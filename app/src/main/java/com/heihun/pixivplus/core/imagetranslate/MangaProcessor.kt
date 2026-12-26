@@ -22,10 +22,12 @@ internal class MangaProcessor(private val context: Context, private val store: C
         if (ai) store.get(K.TRANSLATE_AI_BASE_URL) else "", if (ai) store.get(K.TRANSLATE_AI_MODEL) else "")
     private val direction = store.get(K.MANGA_DIRECTION)
     private val server = ImageService.server(store)
-    private val engine = server ?: JapaneseModels.version(root).orEmpty()
-    private val nar = server == null && store.get(K.MANGA_NAR) && NarModels.ready(root)
-    private val recognizer = if (nar) "$engine:${NarModels.REVISION}" else engine
+    private val mode = OcrMode.selected(root, store)
+    private val recognizer = server ?: mode.cacheId
     private val vision = ImageService.vision(store)
+    fun matchesRecognitionSettings() = server == ImageService.server(store) && vision == ImageService.vision(store) &&
+        (server != null || mode == OcrMode.selected(root, store))
+
     private inline fun <T> remote(call: () -> T): T = try { call() } catch (_: Exception) {
         TaskExecution.check()
         error(W.MANGA_REMOTE_ERROR())
@@ -43,7 +45,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
         val blocks = server?.let { remote { ImageService.recognize(store, it, bitmap) } }
         val ocr = MangaCache.key(recognizer, "ocr-v2", version)
         var cacheable = true
-        val original = blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap, engine, nar) {
+        val original = blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap, mode) {
             cacheable = false
         }.also {
             if (cacheable && it.isNotEmpty()) cache.store(ocr, w, h, it)

@@ -37,7 +37,16 @@ internal object ImageOcr {
         }
     }
 
-    fun recognize(root: File, bitmap: Bitmap, version: String, nar: Boolean, onFallbackFailure: () -> Unit): List<Region> {
+    fun recognize(root: File, bitmap: Bitmap, mode: OcrMode, onFallbackFailure: () -> Unit): List<Region> {
+        val nar = mode.nar
+        val version = mode.version ?: run {
+            val w = bitmap.width; val h = bitmap.height
+            val pixels = IntArray(w * h)
+            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+            val boxes = VerticalText.candidates(pixels, w, h).map { Rect(it.l, it.t, it.r, it.b) }
+            TaskExecution.check()
+            return group(NarOcr.retry(root, bitmap, boxes), bitmap)
+        }
         check(JapaneseModels.verify(root, version))
         val directory = JapaneseModels.directory(root, version)
         val regions = mutableListOf<Region>()

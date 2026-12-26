@@ -28,9 +28,18 @@ class JapaneseModelsTest {
         fake(best, "jpn_vert", 14330809)
         assertEquals(JapaneseModels.BEST, JapaneseModels.version(root))
         assertFalse(JapaneseModels.verify(root))
-        JapaneseModels.remove(root)
-        assertFalse(JapaneseModels.hasFiles(root))
+        assertTrue(OcrMode.FAST.ready(root))
+        assertTrue(OcrMode.BEST.ready(root))
+        JapaneseModels.remove(root, JapaneseModels.BEST)
+        assertFalse(JapaneseModels.hasFiles(root, JapaneseModels.BEST))
+        assertTrue(OcrMode.FAST.ready(root))
+        JapaneseModels.remove(root, JapaneseModels.FAST)
         assertNull(JapaneseModels.version(root))
+    }
+
+    @Test fun modesUseDistinctCachesAndRequireTheirModels() {
+        assertEquals(5, OcrMode.entries.map { it.cacheId }.distinct().size)
+        assertTrue(OcrMode.entries.none { it.ready(folder.root) })
     }
 
     private val model = JapaneseModels.Model("jpn", 3,

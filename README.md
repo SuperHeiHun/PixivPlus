@@ -35,8 +35,9 @@ Telegram 频道：<https://t.me/HeiHun_Sub>
 | 作品保存 | 保存插画原图、ZIP、ugoira GIF/APNG/MP4，以及小说 PDF/TXT；支持选图、命名模板与自定义目录。GIF使用自适应256色，APNG保留全彩与透明度，MP4使用设备H.264编码（60fps、白底、无音频，依赖设备能力）。 |
 | 右上菜单排序 | 独立开关默认关闭；配置弹窗通过插画/小说/作者页分段切换，长按菜单项拖动排序，松手自动保存，支持边缘自动滚动和恢复本页默认值。保留宿主与模块条目的点击行为、可见状态及工具栏分享/书签按钮位置。 |
 | 翻译与作者搜索 | 简介/小说 Google 翻译或标准 OpenAI Chat Completions 兼容服务、原文恢复，以及 Pawchive 作者搜索：FANBOX 支持作者用户名或链接注册名，Patreon 仅使用简介链接中的注册名（兼容旧路径、/c/ 和 /cw/）；搜索选项区分服务，作者页按需复用同 UID 网页简介正文和 HTML 链接。AI 翻译支持自定义 Base URL、模型和本机 API Key。 |
-| 图片翻译（Beta） | 模块设置首页可分别开启全屏长按和右上菜单入口，手动下载或升级本机高精度日文模型（tessdata_best 4.1.0，27.33 MiB）。支持连续阅读、WiFi 下一页预译、整部翻译、横竖排、查看完整译文和另存 PNG。默认仅向翻译服务发送文字。可分别授权[自建漫画识别与修复](services/manga/README.md)和视觉辅助，两项均会上传整页图片，包含预译和批量操作。 |
-| 备用漫画识别 | 参考 [TranslateOffline-ja](https://github.com/chentaot1/TranslateOffline-ja) 的快速 NAR 方案，使用 [muscgab/manga-ocr-nar-small-distil](https://huggingface.co/muscgab/manga-ocr-nar-small-distil)（权重 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，仅限非商业用途）。在图片翻译页手动下载备用模型和字典（29.99 MiB）并开启开关。仅在本机识别时补读低置信度和疑似漏识别的竖排区域。需主模型；文字翻译仍使用所选服务。 |
+| 图片翻译（Beta） | 模块设置首页可分别开启全屏长按和右上菜单入口。支持连续阅读、WiFi 下一页预译、整部翻译、横竖排、查看完整译文和另存 PNG。默认仅向翻译服务发送文字。可分别授权[自建漫画识别与修复](services/manga/README.md)和视觉辅助，两项均会上传整页图片，包含预译和批量操作。 |
+| 离线识别 | 在图片翻译设置或传统全屏长按菜单选择日文高精度版（27.33 MiB）、快速版（5.25 MiB）、漫画 NAR（29.99 MiB），也可搭配任一日文模型用 NAR 补读。三套可共存，分别手动下载和删除。已授权的自建识别服务优先。文字翻译仍使用所选服务。 |
+| 漫画 NAR | 参考 [TranslateOffline-ja](https://github.com/chentaot1/TranslateOffline-ja) 的快速 NAR 方案，使用 [muscgab/manga-ocr-nar-small-distil](https://huggingface.co/muscgab/manga-ocr-nar-small-distil)（权重 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，仅限非商业用途）。独立模式按字形定位横竖排文字，可能漏掉短句和浅色字。 |
 | 任务管理 | 下载/翻译进度通知、取消、下载历史、打开文件与支持任务的续传/重试。 |
 | 网络代理 | 模块请求支持直连、系统代理、HTTP/HTTPS、SOCKS；可选择让 Pixiv App 使用代理。 |
 | 数据备份 | 本地文件夹/WebDAV 备份与恢复，可选择设置、规则、历史范围，并使用密码加密。 |
