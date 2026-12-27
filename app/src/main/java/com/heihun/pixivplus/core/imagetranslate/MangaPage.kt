@@ -24,7 +24,10 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
             val tiles = regions.mapIndexed { index, region ->
                 TaskExecution.check()
                 val box = Rect(region.box).apply {
-                    if (blocks == null) {
+                    if (region.effect && blocks == null) {
+                        val b = ArtText.caption(VerticalText.Box(left, top, right, bottom))
+                        set(b.l, b.t, b.r, b.b)
+                    } else if (blocks == null) {
                         val pad = (minOf(width(), height()) / 8).coerceIn(3, 10)
                         val expanded = Rect(this).apply { inset(-pad, -pad) }
                         if (regions.none { it !== region && Rect.intersects(expanded, it.box) }) set(expanded)
@@ -34,7 +37,11 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
                 val w = box.width(); val h = box.height()
                 val src = IntArray(w * h)
                 bitmap.getPixels(src, 0, w, box.left, box.top, w, h)
-                val patch = if (blocks == null) BubbleMask.repair(src, w, h) else ImageService.patch(blocks[index], src)
+                val patch = when {
+                    blocks != null -> ImageService.patch(blocks[index], src)
+                    region.effect -> null
+                    else -> BubbleMask.repair(src, w, h)
+                }
                 val tile = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(tile)
                 val dark = if (patch == null) {
@@ -63,7 +70,10 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
             val glyphs = if (vertical) text.filterNot { it.isWhitespace() }.codePoints().toArray() else IntArray(0)
             fun horizontal() = StaticLayout.Builder.obtain(text, 0, text.length, paint, w)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(false)
-                .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED).setLineSpacing(0f, 1.05f).build()
+                .apply {
+                    if (android.os.Build.VERSION.SDK_INT >= 29)
+                        setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED)
+                }.setLineSpacing(0f, 1.05f).build()
             var low = 1
             var high = minOf(160, w, h)
             while (low < high) {

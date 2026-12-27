@@ -164,7 +164,7 @@ internal object ImageService {
         val raw = requireNotNull(Chat.parseResponse(response))
         if (full) return VisionPage.parse(raw, bitmap.width, bitmap.height, boxes).map {
             val b = it.box
-            Region(Rect(b.l, b.t, b.r, b.b), it.translated, 100f, it.vertical)
+            Region(Rect(b.l, b.t, b.r, b.b), it.translated, 100f, it.vertical, it.effect)
         }
         val texts = requireNotNull(MangaText.parse(raw, lines.size))
         return lines.mapIndexed { i, region -> region.copy(text = texts[i]) }

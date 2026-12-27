@@ -6,26 +6,29 @@ import com.googlecode.tesseract.android.TessBaseAPI
 import com.heihun.pixivplus.core.task.TaskExecution
 import java.io.File
 
-internal data class Region(val box: Rect, val text: String, val confidence: Float, val vertical: Boolean? = null)
+internal data class Region(val box: Rect, val text: String, val confidence: Float, val vertical: Boolean? = null,
+                          val effect: Boolean = false)
 
 internal object ImageOcr {
     private fun Rect.areaBox() = VerticalText.Box(left, top, right, bottom)
 
     private fun supplement(api: TessBaseAPI, bitmap: Bitmap, regions: MutableList<Region>, retry: MutableList<Rect>,
-                           detected: List<VerticalText.Box>, vertical: Boolean) {
-        val w = bitmap.width; val h = bitmap.height
+                           detected: List<VerticalText.Box>, vertical: Boolean, extra: List<VerticalText.Box>, art: List<VerticalText.Box>) {
         val lines = detected.filter { (it.h > it.w) == vertical }.toMutableList()
-        if (vertical) {
-            val pixels = IntArray(w * h)
-            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-            lines += VerticalText.columns(pixels, w, h).filter { col -> detected.none { col.duplicates(it) } }
-        }
+        if (vertical) lines += extra
+        lines += art.filter { (it.h > it.w) == vertical }
         api.setPageSegMode(if (vertical) TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK_VERT_TEXT else TessBaseAPI.PageSegMode.PSM_SINGLE_LINE)
         for (box in lines.filter { col -> regions.none { col.duplicates(it.box.areaBox()) && (col !in detected || it.confidence >= 65f) } }.take(16)) {
             TaskExecution.check()
             retry.add(Rect(box.l, box.t, box.r, box.b))
             val scale = minOf(3, 1200 / maxOf(box.w, box.h), 96 / minOf(box.w, box.h)).coerceAtLeast(1)
-            val crop = Bitmap.createBitmap(bitmap, box.l, box.t, box.w, box.h)
+            val effect = box in art
+            val crop = if (effect) {
+                val pixels = IntArray(box.w * box.h)
+                bitmap.getPixels(pixels, 0, box.w, box.l, box.t, box.w, box.h)
+                ArtText.enhance(pixels)
+                Bitmap.createBitmap(pixels, box.w, box.h, Bitmap.Config.ARGB_8888)
+            } else Bitmap.createBitmap(bitmap, box.l, box.t, box.w, box.h)
             val enlarged = Bitmap.createScaledBitmap(crop, box.w * scale, box.h * scale, true)
             try {
                 api.setImage(enlarged)
@@ -33,8 +36,9 @@ internal object ImageOcr {
                 val score = api.meanConfidence().toFloat()
                 val minimum = if (box in detected && score >= 60) 1 else 2
                 if (score < 42 || text.length !in minimum..160 || text.count { it in 'ぁ'..'ヿ' || it in '一'..'鿿' } < minimum) continue
-                val pad = if (box in detected) 0 else box.w / 8
-                regions.add(Region(Rect(box.l + pad, box.t, box.r - pad, box.b), text, score))
+                if (effect && (score < 65 || !ArtText.readable(text))) continue
+                val pad = if (box in detected || effect) 0 else box.w / 8
+                regions.add(Region(Rect(box.l + pad, box.t, box.r - pad, box.b), text, score, vertical, effect))
             } finally {
                 if (enlarged !== crop) enlarged.recycle()
                 if (crop !== bitmap) crop.recycle()
@@ -45,14 +49,18 @@ internal object ImageOcr {
     fun recognize(root: File, bitmap: Bitmap, mode: OcrMode, detector: Boolean, onFallbackFailure: () -> Unit): List<Region> {
         val nar = mode.nar
         val detected = if (detector) PaddleDetector.detect(root, bitmap) else emptyList()
-        val version = mode.version ?: run {
+        val (extra, art) = run {
             val w = bitmap.width; val h = bitmap.height
             val pixels = IntArray(w * h)
             bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-            val extra = VerticalText.candidates(pixels, w, h).filter { box -> detected.none { it.duplicates(box) } }
-            val boxes = (detected + extra).take(40).map { Rect(it.l, it.t, it.r, it.b) }
+            val normal = if (mode.version == null) VerticalText.candidates(pixels, w, h) else VerticalText.columns(pixels, w, h)
+            val extra = normal.filter { box -> detected.none { it.duplicates(box) } }
+            extra to ArtText.candidates(pixels, w, h, detected)
+        }
+        val version = mode.version ?: run {
+            val boxes = (detected + extra + art).take(40).map { Rect(it.l, it.t, it.r, it.b) }
             TaskExecution.check()
-            return group(NarOcr.retry(root, bitmap, boxes, detected), bitmap)
+            return group(NarOcr.retry(root, bitmap, boxes, detected, art, detected.size + extra.size), bitmap)
         }
         check(JapaneseModels.verify(root, version))
         val directory = JapaneseModels.directory(root, version)
@@ -85,7 +93,8 @@ internal object ImageOcr {
                         regions.add(Region(box, text, if (nar && suspicious) minOf(confidence, 64f) else confidence))
                     } while (iterator.next(level))
                 } finally { iterator.delete() }
-                if (language == "jpn_vert" || detected.isNotEmpty()) supplement(api, bitmap, regions, retry, detected, language == "jpn_vert")
+                if (language == "jpn_vert" || detected.isNotEmpty() || art.isNotEmpty())
+                    supplement(api, bitmap, regions, retry, detected, language == "jpn_vert", extra, art)
             } finally { api.recycle() }
         }
         if (nar) {
@@ -95,24 +104,25 @@ internal object ImageOcr {
                 if (candidates.none { it.areaBox().duplicates(box.areaBox()) }) candidates.add(box)
                 if (candidates.size == 24) break
             }
-            try { regions.addAll(NarOcr.retry(root, bitmap, candidates, detected)) }
+            try { regions.addAll(NarOcr.retry(root, bitmap, candidates, detected, art)) }
             catch (_: Exception) { TaskExecution.check(); onFallbackFailure() }
             catch (_: LinkageError) { TaskExecution.check(); onFallbackFailure() }
         }
         // Both passes may recognize the same bubble. Keep the more confident reading.
         val selected = mutableListOf<Region>()
-        for (region in regions.sortedByDescending { it.confidence }) {
+        for (region in regions.sortedWith(compareBy<Region> { it.effect }.thenByDescending { it.confidence })) {
             if (selected.none { it.box.areaBox().duplicates(region.box.areaBox()) }) selected.add(region)
             if (selected.size == 40) break
         }
         return group(selected, bitmap)
     }
 
-    private fun group(input: List<Region>, bitmap: Bitmap): List<Region> {
+    private fun group(all: List<Region>, bitmap: Bitmap): List<Region> {
+        val input = all.filterNot { it.effect }
         return BubbleLines.group(input.map { it.box.areaBox() }, bitmap.width, bitmap.height, bitmap::getPixel).map { group ->
             val b = group.bounds
             val parts = group.indices.map(input::get)
             Region(Rect(b.l, b.t, b.r, b.b), parts.joinToString("") { it.text }, parts.minOf { it.confidence }, group.vertical)
-        }
+        } + all.filter { effect -> effect.effect && input.none { it.box.areaBox().duplicates(effect.box.areaBox()) } }
     }
 }

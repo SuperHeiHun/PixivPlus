@@ -41,7 +41,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
         error(W.MANGA_REMOTE_ERROR())
     }
 
-    fun pageKey(version: String, previous: String) = MangaCache.key("page-v3", version, settings,
+    fun pageKey(version: String, previous: String) = MangaCache.key("page-v4", version, settings,
         if (ai) previous.takeLast(600) else "", direction, recognizer, vision.orEmpty())
 
     fun process(version: String, previous: String, source: () -> Bitmap): MangaPage {
@@ -51,7 +51,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
         val bitmap = source()
         val w = bitmap.width; val h = bitmap.height
         val blocks = server?.let { remote { ImageService.recognize(store, it, bitmap) } }
-        val ocr = MangaCache.key(recognizer, "ocr-v3", version)
+        val ocr = MangaCache.key(recognizer, "ocr-v4", version)
         var cacheable = true
         val original = if (visionMode == VisionMode.DIRECT) emptyList() else blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap, mode, detector) {
             cacheable = false

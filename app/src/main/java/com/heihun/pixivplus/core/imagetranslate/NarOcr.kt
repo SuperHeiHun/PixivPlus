@@ -33,7 +33,7 @@ internal object NarOcr {
         }
     }.trim()
 
-    private fun features(src: Bitmap, box: Rect, g: Grid): FloatArray {
+    private fun features(src: Bitmap, box: Rect, g: Grid, effect: Boolean): FloatArray {
         val crop = Bitmap.createBitmap(src, box.left, box.top, box.width(), box.height())
         val image = Bitmap.createScaledBitmap(crop, g.width, g.height, true)
         val pixels = IntArray(g.width * g.height)
@@ -42,6 +42,7 @@ internal object NarOcr {
             if (image !== crop) image.recycle()
             if (crop !== src) crop.recycle()
         }
+        if (effect) ArtText.enhance(pixels)
         val mean = floatArrayOf(0.48145466f, 0.4578275f, 0.40821073f)
         val std = floatArrayOf(0.26862954f, 0.26130258f, 0.27577711f)
         val data = FloatArray(g.rows * g.cols * 588)
@@ -68,7 +69,8 @@ internal object NarOcr {
             text.all { it in 'ぁ'..'ヿ' || it in '一'..'鿿' || it in "!?！？…。" })
     }
 
-    fun retry(root: File, source: Bitmap, candidates: List<Rect>, detected: List<VerticalText.Box> = emptyList()): List<Region> {
+    fun retry(root: File, source: Bitmap, candidates: List<Rect>, detected: List<VerticalText.Box> = emptyList(),
+              art: List<VerticalText.Box> = emptyList(), artStart: Int = 0): List<Region> {
         if (candidates.isEmpty()) return emptyList()
         check(NarModels.verify(root))
         val vocab = JSONObject(NarModels.vocab.file(root).readText()).getJSONArray("characters")
@@ -79,7 +81,7 @@ internal object NarOcr {
             options.setIntraOpNumThreads(2)
             options.setInterOpNumThreads(1)
             env.createSession(NarModels.graph.file(root).absolutePath, options).use { session ->
-                candidates.mapNotNull { box ->
+                candidates.mapIndexedNotNull { index, box ->
                     TaskExecution.check()
                     val g = grid(box.width(), box.height())
                     val count = g.rows * g.cols
@@ -88,7 +90,9 @@ internal object NarOcr {
                         tensors[name] = OnnxTensor.createTensor(env, IntBuffer.wrap(values), longArrayOf(values.size.toLong()))
                     }
                     try {
-                        tensors["P"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(features(source, box, g)), longArrayOf(count.toLong(), 588))
+                        val bounds = VerticalText.Box(box.left, box.top, box.right, box.bottom)
+                        val effect = index >= artStart && bounds in art
+                        tensors["P"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(features(source, box, g, effect)), longArrayOf(count.toLong(), 588))
                         input("R", IntArray(count) { it / g.cols })
                         input("C", IntArray(count) { it % g.cols })
                         input("H", intArrayOf(g.rows))
@@ -99,8 +103,8 @@ internal object NarOcr {
                                 ?: output.intBuffer.let { b -> LongArray(b.remaining()) { b.get().toLong() } }
                             require(ids.size == 65)
                             val text = decode(ids, chars)
-                            val fromDetector = VerticalText.Box(box.left, box.top, box.right, box.bottom) in detected
-                            if (readable(text, fromDetector)) Region(box, text, 65f) else null
+                            val valid = if (effect) ArtText.readable(text) else readable(text, bounds in detected)
+                            if (valid) Region(box, text, 65f, effect = effect) else null
                         }
                     } finally { tensors.values.forEach { it.close() } }
                 }

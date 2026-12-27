@@ -62,7 +62,7 @@ internal class MangaCache(private val dir: File) {
             val box = Rect(coord(w, sw), coord(h, sh), coord(w, sw), coord(h, sh))
             require(box.left >= 0 && box.top >= 0 && box.right <= w && box.bottom <= h && minOf(box.width(), box.height()) >= 4)
             Region(box, input.readUTF().also { require(it.isNotBlank()) }, input.readFloat(),
-                when (input.readByte().toInt()) { 1 -> true; 0 -> false; else -> null })
+                when (input.readByte().toInt()) { 1 -> true; 0 -> false; else -> null }, input.readBoolean())
         }
     }
 
@@ -73,6 +73,7 @@ internal class MangaCache(private val dir: File) {
                 with(region.box) { out.writeInt(left); out.writeInt(top); out.writeInt(right); out.writeInt(bottom) }
                 out.writeUTF(region.text); out.writeFloat(region.confidence)
                 out.writeByte(when (region.vertical) { true -> 1; false -> 0; null -> -1 })
+                out.writeBoolean(region.effect)
             }
         }
     }
