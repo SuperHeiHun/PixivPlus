@@ -41,6 +41,7 @@ Telegram 频道：<https://t.me/HeiHun_Sub>
 | 离线识别 | 在图片翻译设置或传统全屏长按菜单选择日文高精度版（27.33 MiB）、快速版（5.25 MiB）、漫画 NAR（29.99 MiB），也可搭配任一日文模型用 NAR 补读。三套可共存，分别手动下载和删除。已授权的自建识别服务优先。默认仅发送文字给翻译服务。 |
 | 本机文字检测 | 在“离线模型管理”手动下载 [PP-OCRv5 mobile det](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx)（4.60 MiB，Apache-2.0），再打开“启用本机文字检测”。配合任一本机识别模式寻找横竖排文字，可用于联合识别。该模型只定位文字，不能单独识字。所有模型含替换暂存约 134.36 MiB。 |
 | 气泡与拟声词 | 本机尝试合并同一气泡内的多列对白，并补读高饱和度彩色假名。普通对白优先局部擦字，复杂背景使用圆角译文框。识别为独立拟声词时，在原字下沿或右侧显示小译文框。倾斜、连笔或与背景同色的字仍可能漏识别。 |
+| 图片翻译失败排查 | 在“翻译提醒”中开启失败弹窗。翻译或保存失败时可查看页码、步骤和诊断信息，点击“复制错误详情”或长按选择文字。复制内容不含接口原文、密钥或图片。单页翻译可直接重试。 |
 | 漫画 NAR | 参考 [TranslateOffline-ja](https://github.com/chentaot1/TranslateOffline-ja) 的快速 NAR 方案，使用 [muscgab/manga-ocr-nar-small-distil](https://huggingface.co/muscgab/manga-ocr-nar-small-distil)（权重 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，仅限非商业用途）。独立模式按字形定位横竖排文字，可能漏掉短句和浅色字。 |
 | 任务管理 | 下载/翻译进度通知、取消、下载历史、打开文件与支持任务的续传/重试。 |
 | 网络代理 | 模块请求支持直连、系统代理、HTTP/HTTPS、SOCKS；可选择让 Pixiv App 使用代理。 |

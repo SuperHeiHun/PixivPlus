@@ -68,9 +68,10 @@ object Translator {
     }
 
     /** 最近一次翻译失败的详细原因（模块栈 + 宿主栈），供 UI 展示。 */
-    @Volatile
-    var lastError: String? = null
-        private set
+    private val errorsByThread = ThreadLocal<String>()
+    var lastError: String?
+        get() = errorsByThread.get()
+        private set(value) { if (value == null) errorsByThread.remove() else errorsByThread.set(value) }
 
     fun translate(
         store: ConfigStore,

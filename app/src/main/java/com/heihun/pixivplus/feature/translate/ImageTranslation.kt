@@ -189,7 +189,7 @@ internal object ImageTranslation {
                     !enabled() || image.drawable !== drawable ||
                     current(activity) !== image || source(activity, image).version != active.work.urls[index]) return@runOnUiThread
                 val page = result.getOrNull() ?: return@runOnUiThread dialogs.failure(activity,
-                    result.exceptionOrNull()?.message?.takeIf { it == W.TRANSLATION_REQUEST_FAILED() || it == W.MANGA_REMOTE_ERROR() } ?: W.OCR_FAILURE()) {
+                    result.exceptionOrNull()!!, index + 1, active.work.urls.size, handle.record.title) {
                     if (session === active && task == null && current(activity)?.drawable === drawable &&
                         source(activity, image).version == active.work.urls[index]) click(activity)
                 }
@@ -300,9 +300,9 @@ internal object ImageTranslation {
                 batch = false
                 if (handle.token.isCancelled || handle.record.state == TaskState.CANCELLED ||
                     activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                val empty = result.getOrNull() ?: return@runOnUiThread if (single == null)
-                    dialogs.failure(activity, W.MANGA_FAILURE(active.processing + 1))
-                else message(activity, W.MANGA_FAILURE(first + 1))
+                val empty = result.getOrNull() ?: return@runOnUiThread dialogs.failure(activity,
+                    result.exceptionOrNull()!!, (if (single == null) active.processing else first) + 1,
+                    active.work.urls.size, handle.record.title)
                 if (single == null) active.automatic = true
                 message(activity, if (single != null) C.SAVED(handle.record.files.firstOrNull()?.name.orEmpty())
                     else W.MANGA_FINISH(active.work.urls.size, empty))

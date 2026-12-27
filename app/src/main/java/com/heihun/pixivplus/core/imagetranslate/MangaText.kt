@@ -34,13 +34,23 @@ internal object MangaText {
         if (regions.isEmpty()) return emptyList()
         val lines = if (store.get(ConfigKeys.TRANSLATE_PROVIDER) == TranslationProvider.OPENAI_CHAT) {
             val response = Translator.requestOpenAiPage(store, request(regions.map { it.text }, previous))
-            checkNotNull(response?.let { parse(it, regions.size) }) { W.TRANSLATION_REQUEST_FAILED() }
+            if (response == null) failed(Translator.lastError)
+            parse(response, regions.size) ?: throw ImageIssue(ImageIssue.Kind.TEXT)
         } else regions.mapIndexed { i, region ->
             TaskExecution.progress(W.TRANSLATING(), i + 1, regions.size)
-            checkNotNull(Translator.translate(store, region.text).text?.takeIf { it.isNotBlank() }) {
-                W.TRANSLATION_REQUEST_FAILED()
-            }
+            val result = Translator.translate(store, region.text)
+            result.text?.takeIf { it.isNotBlank() } ?: failed(result.error)
         }
         return regions.mapIndexed { i, region -> region.copy(text = lines[i]) }
+    }
+
+    private fun failed(reason: String?): Nothing {
+        val code = Regex("""\bHTTP (\d{3})\b""").find(reason.orEmpty())?.groupValues?.get(1)?.toInt()
+        if (code != null) throw ImageIssue(ImageIssue.Kind.HTTP, code)
+        throw ImageIssue(when (reason) {
+            W.TRANSLATION_AI_KEY_REQUIRED(), W.TRANSLATION_AI_BASE_URL_INVALID() -> ImageIssue.Kind.CONFIG
+            W.TRANSLATION_PARSE_FAILED() -> ImageIssue.Kind.RESPONSE
+            else -> ImageIssue.Kind.NETWORK
+        })
     }
 }

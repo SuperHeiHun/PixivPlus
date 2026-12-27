@@ -86,10 +86,12 @@ internal object ImageService {
             conn.setRequestProperty("Content-Type", if (json) "application/json" else "image/jpeg")
             if (token.isNotEmpty()) conn.setRequestProperty("Authorization", "Bearer $token")
             TaskExecution.check()
-            check(authorized())
+            if (!authorized()) throw ImageIssue(ImageIssue.Kind.AUTH)
             conn.outputStream.use { TaskExecution.copy(body.inputStream(), it) }
             val limit = if (json) 1024 * 1024 else 10 * 1024 * 1024
-            check(conn.responseCode == 200 && conn.contentLengthLong <= limit)
+            val code = conn.responseCode
+            if (code != 200) throw ImageIssue(ImageIssue.Kind.HTTP, code)
+            if (conn.contentLengthLong > limit) throw ImageIssue(ImageIssue.Kind.LIMIT, limit)
             return conn.inputStream.use { input ->
                 val buffer = ByteArray(16384)
                 val output = ByteArrayOutputStream()
@@ -97,7 +99,7 @@ internal object ImageService {
                     TaskExecution.check()
                     val n = input.read(buffer)
                     if (n < 0) break
-                    check(output.size() + n <= limit)
+                    if (output.size() + n > limit) throw ImageIssue(ImageIssue.Kind.LIMIT, limit)
                     output.write(buffer, 0, n)
                 }
                 output.toString("UTF-8")
@@ -140,8 +142,8 @@ internal object ImageService {
     }
 
     fun translate(store: ConfigStore, id: String, bitmap: Bitmap, lines: List<Region>, previous: String): List<Region> {
-        val cfg = requireNotNull(config(store))
-        require(cfg.id == id)
+        val cfg = config(store) ?: throw ImageIssue(ImageIssue.Kind.CONFIG)
+        if (cfg.id != id) throw ImageIssue(ImageIssue.Kind.AUTH)
         val model = cfg.model
         val full = cfg.mode != VisionMode.ASSIST
         val boxes = lines.map { with(it.box) { VerticalText.Box(left, top, right, bottom) } }
@@ -161,12 +163,12 @@ internal object ImageService {
         val response = post(cfg.url, cfg.token, body.toString().toByteArray(), true) {
             vision(store) == id
         }
-        val raw = requireNotNull(Chat.parseResponse(response))
+        val raw = Chat.parseResponse(response) ?: throw ImageIssue(ImageIssue.Kind.RESPONSE)
         if (full) return VisionPage.parse(raw, bitmap.width, bitmap.height, boxes).map {
             val b = it.box
             Region(Rect(b.l, b.t, b.r, b.b), it.translated, 100f, it.vertical, it.effect)
         }
-        val texts = requireNotNull(MangaText.parse(raw, lines.size))
+        val texts = MangaText.parse(raw, lines.size) ?: throw ImageIssue(ImageIssue.Kind.TEXT)
         return lines.mapIndexed { i, region -> region.copy(text = texts[i]) }
     }
 }

@@ -36,9 +36,11 @@ internal class MangaProcessor(private val context: Context, private val store: C
         (server != null || visionMode == VisionMode.DIRECT ||
             (mode == OcrMode.selected(root, store) && detector == PaddleDetector.enabled(root, store)))
 
-    private inline fun <T> remote(call: () -> T): T = try { call() } catch (_: Exception) {
-        TaskExecution.check()
-        error(W.MANGA_REMOTE_ERROR())
+    private fun translateStage() = when (visionMode) {
+        VisionMode.ASSIST -> W.VISION_ASSIST()
+        VisionMode.DIRECT -> W.VISION_DIRECT()
+        VisionMode.HYBRID -> W.VISION_HYBRID()
+        null -> if (ai) "OpenAI Chat" else "Google Translate"
     }
 
     fun pageKey(version: String, previous: String) = MangaCache.key("page-v4", version, settings,
@@ -48,20 +50,20 @@ internal class MangaProcessor(private val context: Context, private val store: C
         TaskExecution.check()
         val pageKey = pageKey(version, previous)
         cache.page(pageKey)?.let { return it }
-        val bitmap = source()
+        val bitmap = ImageFailure.during(W.IMAGE_LOAD_STAGE(), source)
         val w = bitmap.width; val h = bitmap.height
-        val blocks = server?.let { remote { ImageService.recognize(store, it, bitmap) } }
+        val blocks = server?.let { ImageFailure.during(W.MANGA_REMOTE()) { ImageService.recognize(store, it, bitmap) } }
         val ocr = MangaCache.key(recognizer, "ocr-v4", version)
         var cacheable = true
-        val original = if (visionMode == VisionMode.DIRECT) emptyList() else blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap, mode, detector) {
-            cacheable = false
+        val original = if (visionMode == VisionMode.DIRECT) emptyList() else blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageFailure.during("OCR · ${mode.name}" + if (detector) " + PP-OCRv5" else "") {
+            ImageOcr.recognize(root, bitmap, mode, detector) { cacheable = false }
         }.also {
             if (cacheable && it.isNotEmpty()) cache.store(ocr, w, h, it)
         }
         if (visionMode == VisionMode.DIRECT || visionMode == VisionMode.HYBRID) {
             TaskExecution.check()
-            val result = remote { ImageService.translate(store, requireNotNull(vision), bitmap, original, previous) }
-            return MangaPage.render(bitmap, result, direction).also {
+            val result = ImageFailure.during(translateStage()) { ImageService.translate(store, requireNotNull(vision), bitmap, original, previous) }
+            return ImageFailure.during(W.MANGA_LAYOUT()) { MangaPage.render(bitmap, result, direction) }.also {
                 if (cacheable && result.isNotEmpty()) cache.storePage(pageKey, it)
             }
         }
@@ -70,13 +72,14 @@ internal class MangaProcessor(private val context: Context, private val store: C
         val translation = MangaCache.key(ocr, settings, vision.orEmpty(), if (ai) previous.takeLast(600) else "",
             *original.map { it.text }.toTypedArray())
         val cached = cache.regions(translation, w, h)?.takeIf { it.size == original.size }
-        val translated = cached?.mapIndexed { i, line -> original[i].copy(text = line.text) } ?: (if (vision != null)
-            remote { ImageService.translate(store, vision, bitmap, original, previous) }
-            else MangaText.translate(store, original, previous)).also {
+        val translated = cached?.mapIndexed { i, line -> original[i].copy(text = line.text) } ?: ImageFailure.during(translateStage()) {
+            if (vision != null) ImageService.translate(store, vision, bitmap, original, previous)
+            else MangaText.translate(store, original, previous)
+        }.also {
             cache.store(translation, w, h, it)
         }
-        return (if (blocks == null) MangaPage.render(bitmap, translated, direction)
-            else remote { MangaPage.render(bitmap, translated, direction, blocks) }).also { if (cacheable) cache.storePage(pageKey, it) }
+        return ImageFailure.during(W.MANGA_LAYOUT()) { MangaPage.render(bitmap, translated, direction, blocks) }
+            .also { if (cacheable) cache.storePage(pageKey, it) }
     }
 
     fun download(url: String): Bitmap {

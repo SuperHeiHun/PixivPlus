@@ -2,6 +2,8 @@ package com.heihun.pixivplus.feature.translate
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.LinearLayout
@@ -10,6 +12,9 @@ import android.widget.TextView
 import android.widget.Toast
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.i18n.CommonText as C
+import com.heihun.pixivplus.core.i18n.PanelText
+import com.heihun.pixivplus.core.imagetranslate.ImageDiagnostics
+import com.heihun.pixivplus.core.imagetranslate.ImageFailure
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.task.TaskHandle
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
@@ -69,14 +74,33 @@ internal class ImageTranslationDialogs {
         }, 300)
     }
 
-    fun failure(activity: Activity, reason: String, retry: (() -> Unit)? = null) {
+    fun failure(activity: Activity, error: Throwable, page: Int, total: Int, task: String, retry: (() -> Unit)? = null) {
         dismiss()
         if (activity.isFinishing || activity.isDestroyed) return
+        val stage = (error as? ImageFailure)?.stage ?: task
+        val reason = ImageDiagnostics.hint(error) ?: if (stage.startsWith("OCR ·")) W.OCR_FAILURE() else W.MANGA_FAILURE(page)
         if (ConfigStoreRegistry.store.get(ConfigKeys.IMAGE_FAILURE_DIALOG)) {
             val dialog = UiKit.dialog(activity)
             val root = UiKit.dialogSurface(activity)
             root.addView(UiKit.dialogHeader(activity, W.IMAGE_FAILURE_TITLE(), null) { dialog.dismiss() })
-            root.addView(UiKit.paragraph(activity, reason).apply { textSize = 15f })
+            val details = "${W.IMAGE_FAILURE_CONTEXT(page, total, stage)}\n$reason\n\n${ImageDiagnostics.technical(error)}"
+            val height = (activity.resources.configuration.screenHeightDp * .4f).toInt().coerceIn(80, 320)
+            root.addView(UiKit.maxHeightScroll(activity, height).apply {
+                addView(UiKit.paragraph(activity, details).apply { textSize = 15f; setTextIsSelectable(true) })
+            })
+            root.addView(UiKit.tonalButton(activity, W.IMAGE_COPY_ERROR()).apply {
+                minHeight = UiKit.dp(activity, 48)
+                setOnClickListener {
+                    val copied = runCatching {
+                        requireNotNull(activity.getSystemService(ClipboardManager::class.java))
+                            .setPrimaryClip(ClipData.newPlainText(W.IMAGE_FAILURE_TITLE(), details))
+                    }.isSuccess
+                    Toast.makeText(activity, if (copied) PanelText.COPIED() else W.IMAGE_COPY_FAILED(), Toast.LENGTH_SHORT).show()
+                }
+            }, LinearLayout.LayoutParams(-1, -2).apply {
+                val pad = UiKit.dp(activity, 16)
+                setMargins(pad, pad / 2, pad, 0)
+            })
             val close = UiKit.textButton(activity, C.CLOSE()).apply { setOnClickListener { dialog.dismiss() } }
             val again = retry?.let { action -> UiKit.filledButton(activity, W.IMAGE_RETRY()).apply {
                 setOnClickListener { dialog.dismiss(); action() }

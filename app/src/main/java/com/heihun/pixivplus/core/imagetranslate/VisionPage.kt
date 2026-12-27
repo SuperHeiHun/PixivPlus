@@ -27,11 +27,11 @@ internal object VisionPage {
         require(width in 80..1920 && height in 80..1920)
         val root = JSONObject(raw.trim().removePrefix("```json").removeSuffix("```").trim())
         val rows = root.getJSONArray("regions")
-        require(rows.length() <= 40)
+        if (rows.length() > 40) throw ImageIssue(ImageIssue.Kind.RESPONSE)
         val seen = mutableSetOf<Int>()
         fun ids(array: JSONArray): List<Box> = List(array.length()) { i ->
             val id = array.get(i) as Int
-            require(seen.add(id))
+            if (id !in local.indices || !seen.add(id)) throw ImageIssue(ImageIssue.Kind.IDS)
             local[id]
         }
         root.optJSONArray("discard")?.let { ids(it) }
@@ -41,17 +41,18 @@ internal object VisionPage {
             val row = rows.getJSONObject(i)
             val anchors = ids(row.optJSONArray("ids") ?: JSONArray())
             val coords = row.getJSONArray("bbox")
-            require(coords.length() == 4)
+            if (coords.length() != 4) throw ImageIssue(ImageIssue.Kind.BOUNDS, i + 1)
             fun coord(index: Int, scale: Int): Int {
                 val n = coords.get(index) as Int
-                require(n in 0..1000)
+                if (n !in 0..1000) throw ImageIssue(ImageIssue.Kind.BOUNDS, i + 1)
                 return (n * scale / 1000.0).roundToInt()
             }
             val predicted = Box(coord(0, width), coord(1, height), coord(2, width), coord(3, height))
-            require(predicted.w >= 4 && predicted.h >= 4 && predicted.w * predicted.h <= width * height / 3)
+            if (predicted.w < 4 || predicted.h < 4 || predicted.w * predicted.h > width * height / 3)
+                throw ImageIssue(ImageIssue.Kind.BOUNDS, i + 1)
             val box = if (anchors.isEmpty()) predicted else {
                 val bounds = Box(anchors.minOf { it.l }, anchors.minOf { it.t }, anchors.maxOf { it.r }, anchors.maxOf { it.b })
-                require(bounds.duplicates(predicted))
+                if (!bounds.duplicates(predicted)) throw ImageIssue(ImageIssue.Kind.BOUNDS, i + 1)
                 // Preserve precise local edges; allow nearby missed columns in the same bubble.
                 fun extend(size: Int) = (size / 2).coerceAtLeast(8)
                 Box(predicted.l.coerceIn(bounds.l - extend(bounds.w), bounds.l),
@@ -60,14 +61,16 @@ internal object VisionPage {
                     predicted.b.coerceIn(bounds.b, bounds.b + extend(bounds.h)))
             }
             area += box.w * box.h
-            require(box.w * box.h <= width * height / 3 && area <= width * height)
-            require(accepted.none { it.box.duplicates(box) })
-            fun text(key: String) = (row.get(key) as String).trim().also { require(it.length in 1..800) }
+            if (box.w * box.h > width * height / 3 || area > width * height) throw ImageIssue(ImageIssue.Kind.BOUNDS, i + 1)
+            if (accepted.any { it.box.duplicates(box) }) throw ImageIssue(ImageIssue.Kind.OVERLAP, i + 1)
+            fun text(key: String) = (row.get(key) as String).trim().also {
+                if (it.length !in 1..800) throw ImageIssue(ImageIssue.Kind.TEXT, i + 1)
+            }
             val dir = row.getString("direction")
-            require(dir == "vertical" || dir == "horizontal")
+            if (dir != "vertical" && dir != "horizontal") throw ImageIssue(ImageIssue.Kind.RESPONSE, i + 1)
             accepted += Item(box, text("original"), text("translation"), dir == "vertical", row.optBoolean("sfx", false))
         }
-        require(seen.size == local.size)
+        if (seen.size != local.size) throw ImageIssue(ImageIssue.Kind.IDS)
         return accepted
     }
 }
