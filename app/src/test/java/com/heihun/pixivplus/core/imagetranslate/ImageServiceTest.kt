@@ -1,10 +1,38 @@
 package com.heihun.pixivplus.core.imagetranslate
 
 import com.heihun.pixivplus.core.config.ConfigKeys as K
+import com.heihun.pixivplus.core.config.ConfigKey
+import com.heihun.pixivplus.core.config.ConfigStore
 import org.junit.Assert.*
 import org.junit.Test
 
 class ImageServiceTest {
+    @Test fun standaloneVisionNeedsCompleteConfigurationAndExplicitGrant() {
+        val store = object : ConfigStore {
+            val data = mutableMapOf<String, String>()
+            override fun <T> get(key: ConfigKey<T>) = data[key.name]?.let(key.decode) ?: key.defaultValue
+            override fun <T> put(key: ConfigKey<T>, value: T) { data[key.name] = key.encode(value) }
+            override fun addListener(key: ConfigKey<*>, listener: (Any?) -> Unit) = Unit
+            override fun removeListener(listener: (Any?) -> Unit) = Unit
+        }
+        store.put(K.VISION_MODE, "DIRECT")
+        store.put(K.VISION_CUSTOM, true)
+        store.put(K.VISION_BASE, "https://example.org/v1")
+        store.put(K.VISION_KEY, "fake")
+        assertNull(ImageService.config(store))
+        store.put(K.VISION_MODEL, "test")
+        assertFalse(ImageService.direct(store))
+        store.put(K.VISION_GRANT, ImageService.config(store)!!.id)
+        assertTrue(ImageService.direct(store))
+        store.put(K.VISION_MODE, "HYBRID")
+        assertNull(ImageService.vision(store))
+        store.put(K.VISION_GRANT, ImageService.config(store)!!.id)
+        assertNotNull(ImageService.vision(store))
+        assertFalse(ImageService.direct(store))
+        store.put(K.VISION_BASE, "http://example.org/v1")
+        assertNull(ImageService.config(store))
+    }
+
     @Test fun uploadIsExplicitAndDeviceOnly() {
         for (key in listOf(K.MANGA_GRANT, K.VISION_GRANT, K.MANGA_TOKEN, K.MANGA_SERVER, K.VISION_KEY, K.VISION_BASE, K.VISION_MODEL)) {
             assertEquals("", key.defaultValue)

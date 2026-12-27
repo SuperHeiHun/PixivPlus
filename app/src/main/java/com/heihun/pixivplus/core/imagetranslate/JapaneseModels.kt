@@ -26,7 +26,7 @@ internal object JapaneseModels {
     const val FAST = "tessdata_fast:4.1.0"
     val downloadBytes = models.sumOf { it.size }
     // Include a possible interrupted upgrade and a full replacement in the disk budget.
-    val peakBytes = (downloadBytes + legacy.sumOf { it.size } + NarModels.MAX_BYTES) * 2
+    val peakBytes = (downloadBytes + legacy.sumOf { it.size } + NarModels.MAX_BYTES + PaddleDetector.BYTES) * 2
     init { check(peakBytes <= 200L * 1024 * 1024) }
 
     fun directory(root: File, version: String) = if (version == BEST) File(root, "best") else root

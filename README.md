@@ -37,7 +37,9 @@ Telegram 频道：<https://t.me/HeiHun_Sub>
 | 翻译与作者搜索 | 简介/小说 Google 翻译或标准 OpenAI Chat Completions 兼容服务、原文恢复，以及 Pawchive 作者搜索：FANBOX 支持作者用户名或链接注册名，Patreon 仅使用简介链接中的注册名（兼容旧路径、/c/ 和 /cw/）；搜索选项区分服务，作者页按需复用同 UID 网页简介正文和 HTML 链接。AI 翻译支持自定义 Base URL、模型和本机 API Key。 |
 | 图片翻译（Beta） | 模块设置首页可分别开启全屏长按和右上菜单入口。支持连续阅读、WiFi 下一页预译、整部翻译、横竖排、查看完整译文和另存 PNG。默认仅向翻译服务发送文字。可分别授权[自建漫画识别与修复](services/manga/README.md)和视觉辅助，两项均会上传整页图片，包含预译和批量操作。 |
 | 翻译提醒 | 在“图片翻译（Beta）”中分别控制翻译进度和失败弹窗，默认开启。收起进度弹窗会继续处理，单页翻译失败可重试。后台预译不弹窗。 |
-| 离线识别 | 在图片翻译设置或传统全屏长按菜单选择日文高精度版（27.33 MiB）、快速版（5.25 MiB）、漫画 NAR（29.99 MiB），也可搭配任一日文模型用 NAR 补读。三套可共存，分别手动下载和删除。已授权的自建识别服务优先。文字翻译仍使用所选服务。 |
+| 多模态识别与翻译 | 选择视觉辅助（翻译已有文字框）、独立识别（无需本机模型）或联合识别（基于本机 OCR 纠错、补框）。可共用 OpenAI 兼容翻译配置，或单独填写 HTTPS Base URL、模型和密钥。需支持 Chat Completions 图片输入与 JSON 输出。选择后确认上传授权，切换模式需重新授权。独立和联合模式由视觉模型直接翻译，与自建识别互斥。整页图片、上下文和已有 OCR 结果会发往所选接口，预译和批量操作也可能产生费用。 |
+| 离线识别 | 在图片翻译设置或传统全屏长按菜单选择日文高精度版（27.33 MiB）、快速版（5.25 MiB）、漫画 NAR（29.99 MiB），也可搭配任一日文模型用 NAR 补读。三套可共存，分别手动下载和删除。已授权的自建识别服务优先。默认仅发送文字给翻译服务。 |
+| 本机文字检测 | 在“离线模型管理”手动下载 [PP-OCRv5 mobile det](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx)（4.60 MiB，Apache-2.0），再打开“启用本机文字检测”。配合任一本机识别模式寻找横竖排文字，可用于联合识别。该模型只定位文字，不能单独识字。所有模型含替换暂存约 134.36 MiB。 |
 | 漫画 NAR | 参考 [TranslateOffline-ja](https://github.com/chentaot1/TranslateOffline-ja) 的快速 NAR 方案，使用 [muscgab/manga-ocr-nar-small-distil](https://huggingface.co/muscgab/manga-ocr-nar-small-distil)（权重 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，仅限非商业用途）。独立模式按字形定位横竖排文字，可能漏掉短句和浅色字。 |
 | 任务管理 | 下载/翻译进度通知、取消、下载历史、打开文件与支持任务的续传/重试。 |
 | 网络代理 | 模块请求支持直连、系统代理、HTTP/HTTPS、SOCKS；可选择让 Pixiv App 使用代理。 |

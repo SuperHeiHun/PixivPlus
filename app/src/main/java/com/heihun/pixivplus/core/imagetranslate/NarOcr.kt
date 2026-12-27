@@ -62,7 +62,13 @@ internal object NarOcr {
         return data
     }
 
-    fun retry(root: File, source: Bitmap, candidates: List<Rect>): List<Region> {
+    fun readable(text: String, detected: Boolean): Boolean {
+        val count = text.count { it in 'ぁ'..'ヿ' || it in '一'..'鿿' }
+        return count >= 2 || (detected && count == 1 && text.length <= 4 &&
+            text.all { it in 'ぁ'..'ヿ' || it in '一'..'鿿' || it in "!?！？…。" })
+    }
+
+    fun retry(root: File, source: Bitmap, candidates: List<Rect>, detected: List<VerticalText.Box> = emptyList()): List<Region> {
         if (candidates.isEmpty()) return emptyList()
         check(NarModels.verify(root))
         val vocab = JSONObject(NarModels.vocab.file(root).readText()).getJSONArray("characters")
@@ -93,7 +99,8 @@ internal object NarOcr {
                                 ?: output.intBuffer.let { b -> LongArray(b.remaining()) { b.get().toLong() } }
                             require(ids.size == 65)
                             val text = decode(ids, chars)
-                            if (text.count { it in 'ぁ'..'ヿ' || it in '一'..'鿿' } >= 2) Region(box, text, 65f) else null
+                            val fromDetector = VerticalText.Box(box.left, box.top, box.right, box.bottom) in detected
+                            if (readable(text, fromDetector)) Region(box, text, 65f) else null
                         }
                     } finally { tensors.values.forEach { it.close() } }
                 }

@@ -25,9 +25,16 @@ internal class MangaProcessor(private val context: Context, private val store: C
     private val direction = store.get(K.MANGA_DIRECTION)
     private val server = ImageService.activeServer(store)
     private val mode = OcrMode.selected(root, store)
-    private val recognizer = if (visionMode == VisionMode.DIRECT) "direct" else server ?: mode.cacheId
+    private val detector = server == null && visionMode != VisionMode.DIRECT && PaddleDetector.enabled(root, store)
+    private val recognizer = when {
+        visionMode == VisionMode.DIRECT -> "direct"
+        server != null -> server
+        detector -> "${mode.cacheId}:db-v1:${PaddleDetector.REVISION}"
+        else -> mode.cacheId
+    }
     fun matchesRecognitionSettings() = server == ImageService.activeServer(store) && vision == ImageService.vision(store) &&
-        (server != null || visionMode == VisionMode.DIRECT || mode == OcrMode.selected(root, store))
+        (server != null || visionMode == VisionMode.DIRECT ||
+            (mode == OcrMode.selected(root, store) && detector == PaddleDetector.enabled(root, store)))
 
     private inline fun <T> remote(call: () -> T): T = try { call() } catch (_: Exception) {
         TaskExecution.check()
@@ -46,7 +53,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
         val blocks = server?.let { remote { ImageService.recognize(store, it, bitmap) } }
         val ocr = MangaCache.key(recognizer, "ocr-v2", version)
         var cacheable = true
-        val original = if (visionMode == VisionMode.DIRECT) emptyList() else blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap, mode) {
+        val original = if (visionMode == VisionMode.DIRECT) emptyList() else blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageOcr.recognize(root, bitmap, mode, detector) {
             cacheable = false
         }.also {
             if (cacheable && it.isNotEmpty()) cache.store(ocr, w, h, it)

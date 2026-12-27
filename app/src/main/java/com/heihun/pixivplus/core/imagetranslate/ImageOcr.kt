@@ -11,24 +11,29 @@ internal data class Region(val box: Rect, val text: String, val confidence: Floa
 internal object ImageOcr {
     private fun Rect.areaBox() = VerticalText.Box(left, top, right, bottom)
 
-    private fun supplement(api: TessBaseAPI, bitmap: Bitmap, regions: MutableList<Region>, retry: MutableList<Rect>) {
+    private fun supplement(api: TessBaseAPI, bitmap: Bitmap, regions: MutableList<Region>, retry: MutableList<Rect>,
+                           detected: List<VerticalText.Box>, vertical: Boolean) {
         val w = bitmap.width; val h = bitmap.height
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        val columns = VerticalText.columns(pixels, w, h)
-        api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK_VERT_TEXT)
-        for (box in columns.filter { col -> regions.none { col.duplicates(it.box.areaBox()) } }.take(16)) {
+        val lines = detected.filter { (it.h > it.w) == vertical }.toMutableList()
+        if (vertical) {
+            val pixels = IntArray(w * h)
+            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+            lines += VerticalText.columns(pixels, w, h).filter { col -> detected.none { col.duplicates(it) } }
+        }
+        api.setPageSegMode(if (vertical) TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK_VERT_TEXT else TessBaseAPI.PageSegMode.PSM_SINGLE_LINE)
+        for (box in lines.filter { col -> regions.none { col.duplicates(it.box.areaBox()) && (col !in detected || it.confidence >= 65f) } }.take(16)) {
             TaskExecution.check()
             retry.add(Rect(box.l, box.t, box.r, box.b))
-            val scale = minOf(3, 1200 / box.h, 96 / box.w).coerceAtLeast(1)
+            val scale = minOf(3, 1200 / maxOf(box.w, box.h), 96 / minOf(box.w, box.h)).coerceAtLeast(1)
             val crop = Bitmap.createBitmap(bitmap, box.l, box.t, box.w, box.h)
             val enlarged = Bitmap.createScaledBitmap(crop, box.w * scale, box.h * scale, true)
             try {
                 api.setImage(enlarged)
                 val text = api.getUTF8Text()?.filterNot { it.isWhitespace() } ?: continue
                 val score = api.meanConfidence().toFloat()
-                if (score < 42 || text.length !in 2..160 || text.count { it in 'ぁ'..'ヿ' || it in '一'..'鿿' } < 2) continue
-                val pad = box.w / 8
+                val minimum = if (box in detected && score >= 60) 1 else 2
+                if (score < 42 || text.length !in minimum..160 || text.count { it in 'ぁ'..'ヿ' || it in '一'..'鿿' } < minimum) continue
+                val pad = if (box in detected) 0 else box.w / 8
                 regions.add(Region(Rect(box.l + pad, box.t, box.r - pad, box.b), text, score))
             } finally {
                 if (enlarged !== crop) enlarged.recycle()
@@ -37,20 +42,22 @@ internal object ImageOcr {
         }
     }
 
-    fun recognize(root: File, bitmap: Bitmap, mode: OcrMode, onFallbackFailure: () -> Unit): List<Region> {
+    fun recognize(root: File, bitmap: Bitmap, mode: OcrMode, detector: Boolean, onFallbackFailure: () -> Unit): List<Region> {
         val nar = mode.nar
+        val detected = if (detector) PaddleDetector.detect(root, bitmap) else emptyList()
         val version = mode.version ?: run {
             val w = bitmap.width; val h = bitmap.height
             val pixels = IntArray(w * h)
             bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-            val boxes = VerticalText.candidates(pixels, w, h).map { Rect(it.l, it.t, it.r, it.b) }
+            val extra = VerticalText.candidates(pixels, w, h).filter { box -> detected.none { it.duplicates(box) } }
+            val boxes = (detected + extra).take(40).map { Rect(it.l, it.t, it.r, it.b) }
             TaskExecution.check()
-            return group(NarOcr.retry(root, bitmap, boxes), bitmap)
+            return group(NarOcr.retry(root, bitmap, boxes, detected), bitmap)
         }
         check(JapaneseModels.verify(root, version))
         val directory = JapaneseModels.directory(root, version)
         val regions = mutableListOf<Region>()
-        val retry = mutableListOf<Rect>()
+        val retry = detected.map { Rect(it.l, it.t, it.r, it.b) }.toMutableList()
         for (language in listOf("jpn_vert", "jpn")) {
             TaskExecution.check()
             val api = TessBaseAPI()
@@ -76,7 +83,7 @@ internal object ImageOcr {
                         regions.add(Region(box, text, confidence))
                     } while (iterator.next(level))
                 } finally { iterator.delete() }
-                if (language == "jpn_vert") supplement(api, bitmap, regions, retry)
+                if (language == "jpn_vert" || detected.isNotEmpty()) supplement(api, bitmap, regions, retry, detected, language == "jpn_vert")
             } finally { api.recycle() }
         }
         if (nar) {
@@ -86,7 +93,7 @@ internal object ImageOcr {
                 if (candidates.none { it.areaBox().duplicates(box.areaBox()) }) candidates.add(box)
                 if (candidates.size == 24) break
             }
-            try { regions.addAll(NarOcr.retry(root, bitmap, candidates)) }
+            try { regions.addAll(NarOcr.retry(root, bitmap, candidates, detected)) }
             catch (_: Exception) { TaskExecution.check(); onFallbackFailure() }
             catch (_: LinkageError) { TaskExecution.check(); onFallbackFailure() }
         }

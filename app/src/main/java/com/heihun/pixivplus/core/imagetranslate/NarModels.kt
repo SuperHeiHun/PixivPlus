@@ -16,9 +16,16 @@ internal object NarModels {
         "9922ea6e35e646c313dc0280d2fe177fc2e602f7a5dde4ab01a93b69deba127b", "nar/model.onnx")
     val vocab = JapaneseModels.Model("nar_vocabulary_6817.json", 48538,
         "9f1059427b54216c869dbf1244157f86bef74b1a0061c46a6001402c6f0c1dbf", "nar/vocab.json")
-    private val files = listOf(vocab, graph)
-    init { check(files.sumOf { it.size } <= MAX_BYTES) }
+    val pack = OnnxPack("muscgab/manga-ocr-nar-small-distil", REVISION, listOf(vocab, graph))
+    init { check(vocab.size + graph.size <= MAX_BYTES) }
+    fun ready(root: File) = pack.ready(root)
+    fun present(root: File) = pack.present(root)
+    fun verify(root: File) = pack.verify(root)
+    fun remove(root: File) = pack.remove(root)
+}
 
+internal class OnnxPack(private val repo: String, private val revision: String,
+                        private val files: List<JapaneseModels.Model>) {
     fun ready(root: File) = files.all { it.file(root).length() == it.size }
     fun present(root: File) = files.any { it.file(root).exists() || File(it.file(root).path + ".part").exists() }
     fun verify(root: File) = ready(root) && files.all { it.file(root).inputStream().use(JapaneseModels::hash) == it.digest }
@@ -35,7 +42,7 @@ internal object NarModels {
         val total = files.sumOf { it.size }
         for (file in files) {
             progress((done * 100 / total).toInt())
-            val url = URL("https://huggingface.co/muscgab/manga-ocr-nar-small-distil/resolve/$REVISION/${file.name}")
+            val url = URL("https://huggingface.co/$repo/resolve/$revision/${file.name}")
             val conn = url.openConnection() as HttpsURLConnection
             try {
                 conn.connectTimeout = 15000

@@ -36,7 +36,8 @@ internal object ImageService {
         val base = store.get(if (custom) K.VISION_BASE else K.TRANSLATE_AI_BASE_URL)
         val model = store.get(if (custom) K.VISION_MODEL else K.TRANSLATE_AI_MODEL)
         val token = store.get(if (custom) K.VISION_KEY else K.TRANSLATE_AI_API_KEY)
-        if (!base.startsWith("https://") || !Chat.canRequest(base, model, token)) return null
+        if (!base.startsWith("https://") || model.isBlank() || model != TranslationProvider.normalizeModel(model) ||
+            token != TranslationProvider.normalizeApiKey(token) || !Chat.canRequest(base, model, token)) return null
         return Vision(Chat.endpoint(base), model, token, mode(store), custom)
     }
     fun server(store: ConfigStore) = endpoint(store.get(K.MANGA_SERVER))?.takeIf { it == store.get(K.MANGA_GRANT) }
