@@ -78,9 +78,11 @@ internal object ImageOcr {
                         val box = iterator.getBoundingRect(level) ?: continue
                         if (!box.intersect(0, 0, bitmap.width, bitmap.height) || minOf(box.width(), box.height()) < 8) continue
                         if (box.width() * box.height() > bitmap.width * bitmap.height / 3) continue
-                        if (confidence < 65f && nar) retry.add(box)
+                        val suspicious = text.any { it == '�' || it == '□' || it == '|' } ||
+                            (text.length <= 2 && maxOf(box.width(), box.height()) > 4 * minOf(box.width(), box.height()))
+                        if (nar && (confidence < 65f || suspicious)) retry.add(box)
                         if (confidence < 45f) continue
-                        regions.add(Region(box, text, confidence))
+                        regions.add(Region(box, text, if (nar && suspicious) minOf(confidence, 64f) else confidence))
                     } while (iterator.next(level))
                 } finally { iterator.delete() }
                 if (language == "jpn_vert" || detected.isNotEmpty()) supplement(api, bitmap, regions, retry, detected, language == "jpn_vert")
@@ -107,45 +109,10 @@ internal object ImageOcr {
     }
 
     private fun group(input: List<Region>, bitmap: Bitmap): List<Region> {
-        val remaining = input.sortedWith(compareBy<Region> { it.box.top }.thenByDescending { it.box.right }).toMutableList()
-        val output = mutableListOf<Region>()
-        while (remaining.isNotEmpty()) {
-            val first = remaining.removeAt(0)
-            val vertical = first.box.height() > first.box.width()
-            val parts = mutableListOf(first)
-            val bounds = Rect(first.box)
-            val thickness = minOf(bounds.width(), bounds.height())
-            // Merge aligned lines only across a clear gutter; never cross a bubble outline.
-            for (next in remaining.toList()) {
-                val b = next.box
-                if ((b.height() > b.width()) != vertical) continue
-                val gap = if (vertical) maxOf(b.left - bounds.right, bounds.left - b.right) else b.top - bounds.bottom
-                if (gap !in 0..(thickness / 2)) continue
-                val start = if (vertical) maxOf(bounds.top, b.top) else maxOf(bounds.left, b.left)
-                val end = if (vertical) minOf(bounds.bottom, b.bottom) else minOf(bounds.right, b.right)
-                if (end - start < thickness || end - start < (if (vertical) b.height() else b.width()) * 0.6) continue
-                val between = if (vertical) minOf(bounds.right, b.right) else bounds.bottom
-                if ((between until between + gap).any { p ->
-                        val c = if (vertical) bitmap.getPixel(p, (start + end) / 2) else bitmap.getPixel((start + end) / 2, p)
-                        android.graphics.Color.green(c) < 200
-                    }) continue
-                val union = Rect(bounds).apply { union(b) }
-                if (union.width() * union.height() > bitmap.width * bitmap.height / 3 ||
-                    (remaining + output).any { it !== next && Rect.intersects(union, it.box) }) continue
-                bounds.set(union)
-                parts.add(next)
-                remaining.remove(next)
-            }
-            if (vertical) parts.sortByDescending { it.box.right }
-            output += Region(bounds, parts.joinToString("") { it.text }, parts.minOf { it.confidence })
+        return BubbleLines.group(input.map { it.box.areaBox() }, bitmap.width, bitmap.height, bitmap::getPixel).map { group ->
+            val b = group.bounds
+            val parts = group.indices.map(input::get)
+            Region(Rect(b.l, b.t, b.r, b.b), parts.joinToString("") { it.text }, parts.minOf { it.confidence }, group.vertical)
         }
-        val sorted = mutableListOf<Region>()
-        while (output.isNotEmpty()) {
-            val top = output.minBy { it.box.top }.box
-            val row = output.filter { it.box.top <= top.centerY() }.sortedByDescending { it.box.right }
-            sorted.addAll(row)
-            output.removeAll(row.toSet())
-        }
-        return sorted
     }
 }
