@@ -24,7 +24,11 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
             val tiles = regions.mapIndexed { index, region ->
                 TaskExecution.check()
                 val box = Rect(region.box).apply {
-                    if (blocks == null) inset(-2, -2)
+                    if (blocks == null) {
+                        val pad = (minOf(width(), height()) / 8).coerceIn(3, 10)
+                        val expanded = Rect(this).apply { inset(-pad, -pad) }
+                        if (regions.none { it !== region && Rect.intersects(expanded, it.box) }) set(expanded)
+                    }
                     intersect(0, 0, bitmap.width, bitmap.height)
                 }
                 val w = box.width(); val h = box.height()
@@ -32,23 +36,34 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
                 bitmap.getPixels(src, 0, w, box.left, box.top, w, h)
                 val patch = if (blocks == null) BubbleMask.repair(src, w, h) else ImageService.patch(blocks[index], src)
                 val tile = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                if (patch == null) tile.eraseColor(0xe6ffffff.toInt())
-                else tile.setPixels(patch.pixels, 0, w, 0, 0, w, h)
+                val canvas = Canvas(tile)
+                val dark = if (patch == null) {
+                    val (color, isDark) = BubbleMask.caption(src)
+                    val radius = minOf(w, h) * .12f
+                    canvas.drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+                    isDark
+                } else {
+                    tile.setPixels(patch.pixels, 0, w, 0, 0, w, h)
+                    patch.dark
+                }
                 val text = region.text.trim()
                 val vertical = direction == "vertical" || (direction == "auto" && (region.vertical ?: (h > w * 1.25)) &&
                     text.any { it in 'ぁ'..'ヿ' || it in '一'..'鿿' })
-                typeset(Canvas(tile), text, patch?.dark == true, vertical)
+                typeset(canvas, text, dark, vertical)
                 Tile(box.left, box.top, tile)
             }
             return MangaPage(bitmap.width, bitmap.height, tiles, regions.joinToString("\n") { it.text })
         }
 
         private fun typeset(canvas: Canvas, text: String, dark: Boolean, vertical: Boolean) {
-            val w = canvas.width - 2; val h = canvas.height - 2
+            val margin = (minOf(canvas.width, canvas.height) / 14).coerceIn(1, 8)
+            val w = canvas.width - margin * 2; val h = canvas.height - margin * 2
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = if (dark) Color.WHITE else Color.BLACK }
             val glyphs = if (vertical) text.filterNot { it.isWhitespace() }.codePoints().toArray() else IntArray(0)
             fun horizontal() = StaticLayout.Builder.obtain(text, 0, text.length, paint, w)
-                .setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(false).build()
+                .setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(false)
+                .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED).setLineSpacing(0f, 1.05f).build()
             var low = 1
             var high = minOf(160, w, h)
             while (low < high) {
@@ -60,23 +75,24 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
             paint.textSize = low * 0.9f
             if (!vertical) {
                 val layout = horizontal()
-                canvas.translate(1f, (canvas.height - layout.height) / 2f)
+                canvas.translate(margin.toFloat(), (canvas.height - layout.height) / 2f)
                 layout.draw(canvas)
                 return
             }
             paint.textAlign = Paint.Align.CENTER
             val rows = h / low
-            val columns = ((glyphs.size + rows - 1) / rows).coerceAtLeast(1)
-            val balanced = (glyphs.size + columns - 1) / columns
-            val baseline = (canvas.height - (balanced - 1) * low - paint.ascent() - paint.descent()) / 2f
-            glyphs.forEachIndexed { index, cp ->
+            val sizes = BubbleLayout.columns(glyphs, rows)
+            val baseline = (canvas.height - ((sizes.maxOrNull() ?: 1) - 1) * low - paint.ascent() - paint.descent()) / 2f
+            var offset = 0
+            sizes.forEachIndexed { column, size -> repeat(size) { row ->
+                val cp = glyphs[offset++]
                 val glyph = when (cp.toChar()) {
                     '（', '(' -> "︵"; '）', ')' -> "︶"; '「' -> "﹁"; '」' -> "﹂"; '…' -> "︙"
                     else -> String(Character.toChars(cp))
                 }
-                val x = (canvas.width + (columns - 1) * low) / 2f - index / balanced * low
-                canvas.drawText(glyph, x, baseline + index % balanced * low, paint)
-            }
+                val x = (canvas.width + (sizes.size - 1) * low) / 2f - column * low
+                canvas.drawText(glyph, x, baseline + row * low, paint)
+            } }
         }
     }
 }

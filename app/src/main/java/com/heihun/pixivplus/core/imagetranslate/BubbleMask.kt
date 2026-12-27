@@ -10,6 +10,24 @@ internal object BubbleMask {
     private fun distance(a: Int, b: Int) = maxOf(abs(channel(a, 16) - channel(b, 16)),
         abs(channel(a, 8) - channel(b, 8)), abs(channel(a, 0) - channel(b, 0)))
 
+    private fun dark(pixel: Int) = channel(pixel, 16) * 3 + channel(pixel, 8) * 6 + channel(pixel, 0) < 1280
+
+    /** Use a neutral caption only when there is no dominant local background. */
+    fun caption(src: IntArray): Pair<Int, Boolean> {
+        val bins = IntArray(4096)
+        fun bin(c: Int) = (channel(c, 16) shr 4 shl 8) or (channel(c, 8) shr 4 shl 4) or (channel(c, 0) shr 4)
+        for (c in src) bins[bin(c)]++
+        val peak = bins.indices.maxBy { bins[it] }
+        val sample = src.first { bin(it) == peak }
+        var r = 0; var g = 0; var b = 0; var n = 0
+        for (c in src) if (distance(c, sample) < 35) {
+            r += channel(c, 16); g += channel(c, 8); b += channel(c, 0); n++
+        }
+        val color = if (n * 3 < src.size) 0xfffafafa.toInt()
+            else (255 shl 24) or (r / n shl 16) or (g / n shl 8) or (b / n)
+        return color to dark(color)
+    }
+
     fun repair(src: IntArray, width: Int, height: Int): Patch? {
         require(width >= 3 && height >= 3 && src.size == width * height)
         val border = IntArray(4 * 32)
@@ -23,20 +41,38 @@ internal object BubbleMask {
         }
         fun median(shift: Int) = border.map { channel(it, shift) }.sorted()[64]
         val bg = (255 shl 24) or (median(16) shl 16) or (median(8) shl 8) or median(0)
-        if (border.count { distance(it, bg) > 38 || it ushr 24 < 240 } > 15) return null
-        val dark = median(16) * 3 + median(8) * 6 + median(0) < 1280
+        if (border.count { distance(it, bg) > 44 || it ushr 24 < 240 } > 32) return null
+        val dark = dark(bg)
         val patch = IntArray(src.size)
         var ink = 0
+        // Preserve bubble outlines and illustration contours entering through the crop edge.
+        val protected = BooleanArray(src.size)
+        val queue = IntArray(src.size)
+        var tail = 0; var head = 0
+        fun mark(i: Int) {
+            if (!protected[i] && distance(src[i], bg) >= 48) { protected[i] = true; queue[tail++] = i }
+        }
+        for (x in 0 until width) { mark(x); mark(src.size - width + x) }
+        for (y in 0 until height) { mark(y * width); mark((y + 1) * width - 1) }
+        while (head < tail) {
+            val i = queue[head++]
+            if (i % width > 0) mark(i - 1)
+            if (i % width < width - 1) mark(i + 1)
+            if (i >= width) mark(i - width)
+            if (i < src.size - width) mark(i + width)
+        }
+        if (tail > src.size / 6) return null
+        val radius = if (minOf(width, height) >= 64) 2 else 1
         for (y in 1 until height - 1) for (x in 1 until width - 1) {
             val i = y * width + x
-            if (distance(src[i], bg) < 58) continue
+            if (protected[i] || distance(src[i], bg) < 48) continue
             ink++
-            // Interpolate nearby background, dilating the text mask by one antialiased pixel.
+            // Interpolate nearby background and cover antialiased stroke edges.
             var red = 0; var green = 0; var blue = 0; var count = 0
-            for (d in 1..8) {
+            for (d in 1..16) {
                 fun add(p: Int) {
                     val c = src[p]
-                    if (distance(c, bg) < 30) {
+                    if (distance(c, bg) < 36 && abs(distance(c, bg) - distance(c, src[i])) > 12) {
                         red += channel(c, 16); green += channel(c, 8); blue += channel(c, 0); count++
                     }
                 }
@@ -48,7 +84,11 @@ internal object BubbleMask {
             }
             val fill = if (count == 0) bg else (255 shl 24) or ((red / count) shl 16) or
                 ((green / count) shl 8) or (blue / count)
-            for (row in -1..1) for (col in -1..1) patch[i + width * row + col] = fill
+            for (row in maxOf(0, y - radius)..minOf(height - 1, y + radius))
+                for (col in maxOf(0, x - radius)..minOf(width - 1, x + radius)) {
+                    val p = row * width + col
+                    if (!protected[p]) patch[p] = fill
+                }
         }
         return if (ink < 3 || ink > src.size * 0.42) null else Patch(patch, dark)
     }
