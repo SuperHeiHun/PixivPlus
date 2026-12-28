@@ -14,6 +14,7 @@ internal class ImageTranslationLayer(
     val page: MangaPage
 ) : Drawable(), ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
     private val matrix = Matrix()
+    private val tag = image.tag
 
     var showing = true
         private set
@@ -43,7 +44,7 @@ internal class ImageTranslationLayer(
     override fun onViewDetachedFromWindow(v: View) = dispose()
 
     override fun onPreDraw(): Boolean {
-        if (image.drawable !== source || !image.isShown) dispose()
+        if (image.drawable !== source || image.tag != tag || !image.isShown) dispose()
         else if (matrix != image.imageMatrix || bounds.width() != image.width || bounds.height() != image.height) {
             matrix.set(image.imageMatrix)
             setBounds(0, 0, image.width, image.height)
@@ -53,7 +54,7 @@ internal class ImageTranslationLayer(
     }
 
     override fun draw(canvas: Canvas) {
-        if (image.drawable !== source) return
+        if (disposed || image.drawable !== source || image.tag != tag) return
         val saved = canvas.save()
         canvas.translate(image.paddingLeft.toFloat(), image.paddingTop.toFloat())
         canvas.concat(image.imageMatrix)

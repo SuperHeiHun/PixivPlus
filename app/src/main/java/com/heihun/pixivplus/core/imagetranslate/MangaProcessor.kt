@@ -47,6 +47,8 @@ internal class MangaProcessor(private val context: Context, private val store: C
     fun pageKey(version: String, previous: String) = MangaCache.key("page-v4", version, settings,
         if (ai) previous.takeLast(600) else "", direction, recognizer, vision.orEmpty())
 
+    fun cachedPage(key: String) = cache.page(key)
+
     fun process(version: String, previous: String, source: () -> Bitmap): MangaPage {
         TaskExecution.check()
         val pageKey = pageKey(version, previous)

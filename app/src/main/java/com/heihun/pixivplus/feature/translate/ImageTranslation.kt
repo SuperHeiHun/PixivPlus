@@ -8,6 +8,7 @@ import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.LayerDrawable
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.Toast
 import com.heihun.pixivplus.core.config.ConfigKeys
@@ -32,12 +33,16 @@ internal object ImageTranslation {
     const val ID = 0x00f30004
     const val TOOLS = 0x00f30005
     private val executor = Executors.newSingleThreadExecutor()
+    private val cacheReader = Executors.newSingleThreadExecutor()
+    private var stopWatching: (() -> Unit)? = null
+    private var restoring: MangaResults.Result? = null
+    private var wholeWork = false
     private var task: TaskHandle? = null
     private val dialogs = ImageTranslationDialogs()
     private var layer: ImageTranslationLayer? = null
     private var pending: Drawable? = null
     private var session: MangaSession? = null
-    private var attempted: Drawable? = null
+    private var attempted: PageBinding? = null
     private var batch = false
     private var background: TaskHandle? = null
     private val instance = java.util.UUID.randomUUID().toString()
@@ -65,6 +70,10 @@ internal object ImageTranslation {
         if (activity.javaClass.name != FULLSCREEN) return null
         val root = activity.window.decorView
         val imageId = activity.resources.getIdentifier("photo_view", "id", "jp.pxv.android")
+        return visible(root, imageId)
+    }
+
+    private fun visible(root: View, imageId: Int): ImageView? {
         if (imageId == 0) return null
         val rect = Rect()
         var candidate: ImageView? = null
@@ -83,7 +92,8 @@ internal object ImageTranslation {
     }
 
     private fun cancelPage() {
-        if (layer != null) attempted = null
+        attempted = null
+        restoring = null
         layer?.dispose()
         layer = null
         background?.let { TaskManager.cancel(it.record.id) }
@@ -97,6 +107,9 @@ internal object ImageTranslation {
     }
 
     fun clear() {
+        stopWatching?.invoke()
+        stopWatching = null
+        wholeWork = false
         batch = false
         cancelPage()
         session = null
@@ -105,8 +118,9 @@ internal object ImageTranslation {
 
     private fun message(activity: Activity, text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
 
-    private fun source(activity: Activity, image: ImageView): MangaSource {
+    private fun source(activity: Activity, image: ImageView): MangaSource? {
         MangaSource.resolve(activity, image)?.let { return it }
+        if (session?.work?.id?.let { it > 0 } == true) return null
         // A missing host binding only permits manual translation of the visible bitmap.
         val version = "$instance:${System.identityHashCode(image.drawable)}:${bitmapOf(image.drawable)?.bitmap?.generationId}"
         return MangaSource(0, listOf(version), 0)
@@ -119,7 +133,70 @@ internal object ImageTranslation {
             return old
         }
         clear()
-        return MangaSession(activity.applicationContext, work).also { session = it }
+        return MangaSession(activity.applicationContext, work).also {
+            session = it
+            if (work.urls.size > 1) watch(activity, it)
+        }
+    }
+
+    // ViewPager replaces the entire photo_view when a distant page comes back into range.
+    private fun watch(activity: Activity, active: MangaSession) {
+        val root = activity.window.decorView
+        val id = activity.resources.getIdentifier("photo_view", "id", "jp.pxv.android")
+        val pager = root.findViewById<View>(activity.resources.getIdentifier("illust_view_pager", "id", "jp.pxv.android")) ?: root
+        val observer = root.viewTreeObserver
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            if (session === active && (wholeWork || active.automatic)) {
+                val image = visible(pager, id)
+                val index = image?.tag as? Int
+                if (image != null && index != null && index in active.work.urls.indices &&
+                    (attempted?.matches(image, image.drawable, index) != true || layer?.disposed == true)) {
+                    val work = MangaSource.resolve(activity, image)
+                    if (work != null && work.id == active.work.id && work.urls == active.work.urls) {
+                        active.requested = index
+                        restore(activity, active, image)
+                    }
+                }
+            }
+            true
+        }
+        observer.addOnPreDrawListener(listener)
+        stopWatching = { if (observer.isAlive) observer.removeOnPreDrawListener(listener) }
+    }
+
+    private fun restore(activity: Activity, active: MangaSession, image: ImageView) {
+        val index = active.requested
+        val drawable = image.drawable ?: return
+        if (attempted?.matches(image, drawable, index) == false || layer?.disposed == true) cancelPage()
+        if (layer != null || pending != null) return
+        val result = active.results.get(index) ?: return
+        if (restoring === result) return
+        val binding = PageBinding(image, drawable, index)
+        attempted = binding
+        restoring = result
+        if (!batch && active.results.get(index + 1) == null && !active.prefetching && active.canPrefetch())
+            prefetch(activity, active, index + 1)
+        if (result.empty) return
+        active.results.page(result)?.let {
+            layer = ImageTranslationLayer(image, drawable, it)
+            return
+        }
+        cacheReader.execute {
+            val page = active.restore(result)
+            activity.runOnUiThread {
+                if (session !== active || attempted !== binding || restoring !== result) return@runOnUiThread
+                if (activity.isFinishing || activity.isDestroyed || !enabled() || !(wholeWork || active.automatic) ||
+                    current(activity) !== image || image.drawable !== drawable ||
+                    MangaSource.resolve(activity, image) != active.work.copy(index = index) ||
+                    active.results.get(index) !== result) {
+                    restoring = null
+                    attempted = null
+                    return@runOnUiThread
+                }
+                if (page != null) layer = ImageTranslationLayer(image, drawable, page)
+                else if (!batch) submit(activity, image, active)
+            }
+        }
     }
 
     private fun ready(activity: Activity) = ImageService.direct(ConfigStoreRegistry.store) || ImageService.activeServer(ConfigStoreRegistry.store) != null ||
@@ -142,11 +219,12 @@ internal object ImageTranslation {
         val old = layer
         if (old != null && (old.disposed || image !== old.image || image.drawable !== old.source)) cancelPage()
         if (pending != null && pending !== image?.drawable) cancelPage()
-        if (image != null && session != null) {
-            val work = source(activity, image)
+        val work = image?.let { source(activity, it) }
+        if (image != null && work != null && session != null) {
             val active = reader(activity, work)
             if (active.prefetching && !active.canPrefetch()) background?.let { TaskManager.cancel(it.record.id) }
-            if (active.automatic && !batch && layer == null && task == null && attempted !== image.drawable)
+            if (wholeWork || active.automatic) restore(activity, active, image)
+            if (active.automatic && !batch && layer == null && task == null && attempted == null)
                 submit(activity, image, active)
         }
         return when {
@@ -162,7 +240,7 @@ internal object ImageTranslation {
         if (!requireModels(activity)) return
         if (task != null) return clear()
         val image = current(activity) ?: return message(activity, W.IMAGE_NOT_READY())
-        val active = reader(activity, source(activity, image))
+        val active = reader(activity, source(activity, image) ?: return message(activity, W.IMAGE_NOT_READY()))
         if (layer?.image !== image || layer?.source !== image.drawable || layer?.disposed == true) cancelPage()
         layer?.let { it.toggle(); return }
         submit(activity, image, active)
@@ -173,7 +251,7 @@ internal object ImageTranslation {
         val bitmap = bitmapOf(drawable)?.bitmap ?: return message(activity, W.IMAGE_NOT_READY())
         val index = active.requested
         cancelPage()
-        attempted = drawable
+        attempted = PageBinding(image, drawable, index)
         val handle = TaskManager.begin(TaskKind.TRANSLATE, W.IMAGE_TRANSLATE())
         task = handle
         pending = drawable
@@ -187,11 +265,11 @@ internal object ImageTranslation {
                 pending = null
                 if (activity.isFinishing || activity.isDestroyed || handle.token.isCancelled || handle.record.state == TaskState.CANCELLED ||
                     !enabled() || image.drawable !== drawable ||
-                    current(activity) !== image || source(activity, image).version != active.work.urls[index]) return@runOnUiThread
+                    session !== active || current(activity) !== image || source(activity, image) != active.work.copy(index = index)) return@runOnUiThread
                 val page = result.getOrNull() ?: return@runOnUiThread dialogs.failure(activity,
                     result.exceptionOrNull()!!, index + 1, active.work.urls.size, handle.record.title) {
                     if (session === active && task == null && current(activity)?.drawable === drawable &&
-                        source(activity, image).version == active.work.urls[index]) click(activity)
+                        source(activity, image) == active.work.copy(index = index)) click(activity)
                 }
                 if (page.tiles.isEmpty()) message(activity, W.IMAGE_NO_TEXT())
                 else layer = ImageTranslationLayer(image, drawable, page)
@@ -217,13 +295,14 @@ internal object ImageTranslation {
         val image = current(activity) ?: return message(activity, W.IMAGE_NOT_READY())
         val drawable = image.drawable ?: return message(activity, W.IMAGE_NOT_READY())
         val bitmap = bitmapOf(drawable) ?: return message(activity, W.IMAGE_NOT_READY())
-        val work = source(activity, image)
+        val work = source(activity, image) ?: return message(activity, W.IMAGE_NOT_READY())
         val active = reader(activity, work)
         val actions = linkedMapOf<String, () -> Unit>()
         if (task == null) actions[title(activity)] = { click(activity) }
         if (task != null) actions[W.IMAGE_CANCEL()] = { clear() }
         if (active.automatic) actions[W.MANGA_STOP()] = {
             active.automatic = false
+            wholeWork = false
             background?.let { TaskManager.cancel(it.record.id) }
         }
         if (task == null) {
@@ -271,6 +350,7 @@ internal object ImageTranslation {
             single != null -> W.MANGA_SAVE(); save -> W.MANGA_SAVE_ALL(); else -> W.MANGA_ALL()
         })
         val first = active.requested
+        if (single == null) wholeWork = true
         batch = true
         task = handle
         if (single == null) dialogs.progress(activity, handle, active, { task === handle }, ::clear)
@@ -285,9 +365,10 @@ internal object ImageTranslation {
                         activity.runOnUiThread {
                             if (task !== handle || handle.token.isCancelled) return@runOnUiThread
                             val image = current(activity) ?: return@runOnUiThread
-                            if (source(activity, image).version != active.work.urls[index]) return@runOnUiThread
+                            if (source(activity, image) != active.work.copy(index = index)) return@runOnUiThread
                             layer?.dispose()
-                            attempted = image.drawable
+                            restoring = active.results.get(index)
+                            attempted = PageBinding(image, image.drawable, index)
                             layer = if (page.tiles.isEmpty()) null else ImageTranslationLayer(image, image.drawable, page)
                         }
                     }
@@ -298,12 +379,17 @@ internal object ImageTranslation {
                 dialogs.dismiss()
                 task = null
                 batch = false
+                wholeWork = false
                 if (handle.token.isCancelled || handle.record.state == TaskState.CANCELLED ||
                     activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 val empty = result.getOrNull() ?: return@runOnUiThread dialogs.failure(activity,
                     result.exceptionOrNull()!!, (if (single == null) active.processing else first) + 1,
                     active.work.urls.size, handle.record.title)
-                if (single == null) active.automatic = true
+                if (single == null) {
+                    active.automatic = true
+                    if (layer == null && restoring?.empty == false) cancelPage()
+                    title(activity)
+                }
                 message(activity, if (single != null) C.SAVED(handle.record.files.firstOrNull()?.name.orEmpty())
                     else W.MANGA_FINISH(active.work.urls.size, empty))
             }

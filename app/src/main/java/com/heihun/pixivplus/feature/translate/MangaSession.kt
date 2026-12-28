@@ -18,6 +18,8 @@ import com.heihun.pixivplus.feature.ConfigStoreRegistry
 internal class MangaSession(private val context: Context, val work: MangaSource) {
     private val store = ConfigStoreRegistry.store
     private val processor = MangaProcessor(context, store)
+    val results = MangaResults()
+    fun restore(result: MangaResults.Result) = processor.cachedPage(result.key)?.also { results.remember(result, it) }
     fun matchesRecognitionSettings() = processor.matchesRecognitionSettings()
     private val previous = mutableMapOf<Int, String>()
     private val endings = mutableMapOf<Int, String>()
@@ -44,6 +46,7 @@ internal class MangaSession(private val context: Context, val work: MangaSource)
             if (bitmap != null) processor.sample(bitmap()) else processor.download(url)
         }
         endings[index] = page.text.takeLast(600)
+        results.record(index, processor.pageKey(url, contextText), page)
         return page
     }
 
