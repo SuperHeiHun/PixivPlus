@@ -675,7 +675,7 @@
     "work.ocr_required": "待下载",
     "work.ocr_download": "下载模型",
     "work.nar_title": "漫画 NAR（TranslateOffline-ja）",
-    "work.nar_hint": "NAR 可独立识别漫画，也可搭配日文模型。独立模式使用本机算法定位文字，可能漏掉短句和浅色字。来源：Hugging Face / muscgab / manga-ocr-nar-small-distil（CC BY-NC-SA 4.0，仅限非商业用途）。文字翻译仍使用所选服务。",
+    "work.nar_hint": "独立 NAR 先按气泡分组再识字，可搭配 PP-OCRv5 双尺度检测（较慢）。与日文模型组合时仅补读。来源：Hugging Face / muscgab / manga-ocr-nar-small-distil（CC BY-NC-SA 4.0，仅限非商业用途）。文字翻译仍使用所选服务。",
     "work.ocr_remove": "删除此模型",
     "work.ocr_installed": "已安装 · 重新下载",
     "work.ocr_partial": "模型不完整 · 重新下载",

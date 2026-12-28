@@ -10,7 +10,7 @@ internal enum class OcrMode(val version: String?, val nar: Boolean) {
 
     fun ready(root: File) = (version == null || JapaneseModels.ready(root, version)) && (!nar || NarModels.ready(root))
 
-    val cacheId get() = if (nar) "${version ?: "nar-only-v1"}:${NarModels.REVISION}" else requireNotNull(version)
+    val cacheId get() = if (nar) "${version ?: "nar-bubbles-v2"}:${NarModels.REVISION}" else requireNotNull(version)
 
     companion object {
         fun selected(root: File, store: ConfigStore): OcrMode {

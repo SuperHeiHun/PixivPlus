@@ -48,19 +48,23 @@ internal object ImageOcr {
 
     fun recognize(root: File, bitmap: Bitmap, mode: OcrMode, detector: Boolean, onFallbackFailure: () -> Unit): List<Region> {
         val nar = mode.nar
-        val detected = if (detector) PaddleDetector.detect(root, bitmap) else emptyList()
+        val detected = if (detector) PaddleDetector.detect(root, bitmap, mode == OcrMode.NAR) else emptyList()
         val (extra, art) = run {
             val w = bitmap.width; val h = bitmap.height
             val pixels = IntArray(w * h)
             bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
             val normal = if (mode.version == null) VerticalText.candidates(pixels, w, h) else VerticalText.columns(pixels, w, h)
             val extra = normal.filter { box -> detected.none { it.duplicates(box) } }
-            extra to ArtText.candidates(pixels, w, h, detected)
+            if (mode == OcrMode.NAR) {
+                val groups = NarBubbles.group(pixels, w, h, (detected + extra).take(40))
+                groups to ArtText.candidates(pixels, w, h, groups)
+            } else extra to ArtText.candidates(pixels, w, h, detected)
         }
         val version = mode.version ?: run {
-            val boxes = (detected + extra + art).take(40).map { Rect(it.l, it.t, it.r, it.b) }
+            val boxes = (extra + art).take(40).map { Rect(it.l, it.t, it.r, it.b) }
             TaskExecution.check()
-            return group(NarOcr.retry(root, bitmap, boxes, detected, art, detected.size + extra.size), bitmap)
+            return NarOcr.retry(root, bitmap, boxes, extra, art, extra.size, grouped = true)
+                .sortedWith(compareBy<Region> { it.box.top }.thenByDescending { it.box.right })
         }
         check(JapaneseModels.verify(root, version))
         val directory = JapaneseModels.directory(root, version)

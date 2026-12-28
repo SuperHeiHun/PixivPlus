@@ -20,8 +20,8 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
 
     companion object {
         fun render(bitmap: Bitmap, regions: List<Region>, direction: String = "auto",
-                   blocks: List<ImageService.Block>? = null): MangaPage {
-            val tiles = regions.mapIndexed { index, region ->
+                   blocks: List<ImageService.Block>? = null, protectArt: Boolean = false): MangaPage {
+            val tiles = regions.mapIndexedNotNull { index, region ->
                 TaskExecution.check()
                 val box = Rect(region.box).apply {
                     if (region.effect && blocks == null) {
@@ -42,6 +42,7 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
                     region.effect -> null
                     else -> BubbleMask.repair(src, w, h)
                 }
+                if (protectArt && !region.effect && patch == null) return@mapIndexedNotNull null
                 val tile = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(tile)
                 val dark = if (patch == null) {
@@ -57,13 +58,16 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
                 val text = region.text.trim()
                 val vertical = direction == "vertical" || (direction == "auto" && (region.vertical ?: (h > w * 1.25)) &&
                     text.any { it in 'ぁ'..'ヿ' || it in '一'..'鿿' })
-                typeset(canvas, text, dark, vertical)
+                if (!typeset(canvas, text, dark, vertical, if (protectArt) maxOf(bitmap.width, bitmap.height) / 148 else 0)) {
+                    tile.recycle()
+                    return@mapIndexedNotNull null
+                }
                 Tile(box.left, box.top, tile)
             }
             return MangaPage(bitmap.width, bitmap.height, tiles, regions.joinToString("\n") { it.text })
         }
 
-        private fun typeset(canvas: Canvas, text: String, dark: Boolean, vertical: Boolean) {
+        private fun typeset(canvas: Canvas, text: String, dark: Boolean, vertical: Boolean, minimum: Int): Boolean {
             val margin = (minOf(canvas.width, canvas.height) / 14).coerceIn(1, 8)
             val w = canvas.width - margin * 2; val h = canvas.height - margin * 2
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = if (dark) Color.WHITE else Color.BLACK }
@@ -83,11 +87,12 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
                 if (fits) low = mid else high = mid - 1
             }
             paint.textSize = low * 0.9f
+            if (paint.textSize < minimum) return false
             if (!vertical) {
                 val layout = horizontal()
                 canvas.translate(margin.toFloat(), (canvas.height - layout.height) / 2f)
                 layout.draw(canvas)
-                return
+                return true
             }
             paint.textAlign = Paint.Align.CENTER
             val rows = h / low
@@ -103,6 +108,7 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
                 val x = (canvas.width + (sizes.size - 1) * low) / 2f - column * low
                 canvas.drawText(glyph, x, baseline + row * low, paint)
             } }
+            return true
         }
     }
 }

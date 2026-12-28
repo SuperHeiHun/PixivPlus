@@ -22,9 +22,9 @@ internal object PaddleDetector {
 
     fun enabled(root: File, store: ConfigStore) = store.get(ConfigKeys.MANGA_DETECT) && pack.ready(root)
 
-    fun dimensions(width: Int, height: Int): Pair<Int, Int> {
-        val scale = 960.0 / maxOf(width, height)
-        fun aligned(n: Int) = (n * scale / 32).roundToInt().coerceIn(1, 30) * 32
+    fun dimensions(width: Int, height: Int, edge: Int = 960): Pair<Int, Int> {
+        val scale = edge.toDouble() / maxOf(width, height)
+        fun aligned(n: Int) = (n * scale / 32).roundToInt().coerceIn(1, edge / 32) * 32
         return aligned(width) to aligned(height)
     }
 
@@ -40,40 +40,53 @@ internal object PaddleDetector {
         return data
     }
 
-    fun detect(root: File, src: Bitmap): List<Box> {
+    fun detect(root: File, src: Bitmap, dual: Boolean = false): List<Box> {
         check(pack.verify(root))
-        val (w, h) = dimensions(src.width, src.height)
-        val pixels = IntArray(w * h)
-        val scaled = Bitmap.createScaledBitmap(src, w, h, true)
-        try { scaled.getPixels(pixels, 0, w, 0, 0, w, h) }
-        finally { if (scaled !== src) scaled.recycle() }
         val env = OrtEnvironment.getEnvironment()
         return OrtSession.SessionOptions().use { opts ->
             opts.setIntraOpNumThreads(2)
             opts.setInterOpNumThreads(1)
             env.createSession(graph.file(root).absolutePath, opts).use { session ->
-                val shape = longArrayOf(1, 3, h.toLong(), w.toLong())
-                OnnxTensor.createTensor(env, FloatBuffer.wrap(features(pixels)), shape).use { input ->
-                    TaskExecution.check()
-                    session.run(mapOf(session.inputNames.single() to input)).use { outputs ->
-                        TaskExecution.check()
-                        val tensor = outputs[0] as OnnxTensor
-                        val dims = tensor.info.shape
-                        require(dims.size in 3..4 && dims.dropLast(2).all { it == 1L })
-                        val mw = dims.last().toInt(); val mh = dims[dims.lastIndex - 1].toInt()
-                        require(mw in 1..960 && mh in 1..960)
-                        val map = FloatArray(mw * mh)
-                        tensor.floatBuffer.get(map)
-                        decode(map, mw, mh, src.width, src.height)
-                    }
-                }
+                val primary = pass(src, env, session, 960)
+                if (!dual) primary else merge(primary, pass(src, env, session, 1280))
+            }
+        }
+    }
+
+    fun merge(primary: List<Box>, detail: List<Box>): List<Box> = buildList<Box> {
+        for (box in primary + detail) {
+            if (none { it.duplicates(box) }) add(box)
+            if (size == 40) break
+        }
+    }
+
+    private fun pass(src: Bitmap, env: OrtEnvironment, session: OrtSession, edge: Int): List<Box> {
+        TaskExecution.check()
+        val (w, h) = dimensions(src.width, src.height, edge)
+        val pixels = IntArray(w * h)
+        val scaled = Bitmap.createScaledBitmap(src, w, h, true)
+        try { scaled.getPixels(pixels, 0, w, 0, 0, w, h) }
+        finally { if (scaled !== src) scaled.recycle() }
+        val shape = longArrayOf(1, 3, h.toLong(), w.toLong())
+        return OnnxTensor.createTensor(env, FloatBuffer.wrap(features(pixels)), shape).use { input ->
+            TaskExecution.check()
+            session.run(mapOf(session.inputNames.single() to input)).use { outputs ->
+                TaskExecution.check()
+                val tensor = outputs[0] as OnnxTensor
+                val dims = tensor.info.shape
+                require(dims.size in 3..4 && dims.dropLast(2).all { it == 1L })
+                val mw = dims.last().toInt(); val mh = dims[dims.lastIndex - 1].toInt()
+                require(mw in 1..edge && mh in 1..edge)
+                val map = FloatArray(mw * mh)
+                tensor.floatBuffer.get(map)
+                decode(map, mw, mh, src.width, src.height)
             }
         }
     }
 
     // Axis-aligned approximation of DB contours and unclip for horizontal/vertical crops.
     fun decode(map: FloatArray, w: Int, h: Int, width: Int, height: Int): List<Box> {
-        require(w in 1..960 && h in 1..960 && map.size == w * h)
+        require(w in 1..1280 && h in 1..1280 && map.size == w * h)
         val queue = IntArray(map.size)
         val active = BooleanArray(map.size) { map[it] in .3f..1f }
         val hits = mutableListOf<Pair<Box, Float>>()

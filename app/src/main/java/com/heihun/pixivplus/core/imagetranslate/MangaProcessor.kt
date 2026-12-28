@@ -25,6 +25,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
     private val direction = store.get(K.MANGA_DIRECTION)
     private val server = ImageService.activeServer(store)
     private val mode = OcrMode.selected(root, store)
+    private val narPage = mode == OcrMode.NAR && server == null && !ai
     private val detector = server == null && visionMode != VisionMode.DIRECT && PaddleDetector.enabled(root, store)
     private val recognizer = when {
         visionMode == VisionMode.DIRECT -> "direct"
@@ -74,11 +75,14 @@ internal class MangaProcessor(private val context: Context, private val store: C
         val cached = cache.regions(translation, w, h)?.takeIf { it.size == original.size }
         val translated = cached?.mapIndexed { i, line -> original[i].copy(text = line.text) } ?: ImageFailure.during(translateStage()) {
             if (vision != null) ImageService.translate(store, vision, bitmap, original, previous)
-            else MangaText.translate(store, original, previous)
+            else MangaText.translate(store, original, previous, narPage)
         }.also {
             cache.store(translation, w, h, it)
         }
-        return ImageFailure.during(W.MANGA_LAYOUT()) { MangaPage.render(bitmap, translated, direction, blocks) }
+        val display = if (narPage) translated.filterIndexed { i, item ->
+            item.text.filterNot(Char::isWhitespace) != original[i].text.filterNot(Char::isWhitespace)
+        } else translated
+        return ImageFailure.during(W.MANGA_LAYOUT()) { MangaPage.render(bitmap, display, direction, blocks, narPage) }
             .also { if (cacheable) cache.storePage(pageKey, it) }
     }
 

@@ -675,7 +675,7 @@
     "work.ocr_required": "Download needed",
     "work.ocr_download": "Download model",
     "work.nar_title": "Manga NAR (TranslateOffline-ja)",
-    "work.nar_hint": "NAR works alone or alongside Japanese models. Standalone detection may miss short or light text. Source: Hugging Face / muscgab / manga-ocr-nar-small-distil (CC BY-NC-SA 4.0, noncommercial use only). Translation still uses your chosen service.",
+    "work.nar_hint": "Standalone NAR groups lines by bubble before recognition. Optional two-scale PP-OCRv5 detection takes longer. In combined modes NAR retries uncertain text. Source: Hugging Face / muscgab / manga-ocr-nar-small-distil (CC BY-NC-SA 4.0, noncommercial use only). Translation still uses your chosen service.",
     "work.ocr_remove": "Delete this model",
     "work.ocr_installed": "Installed · Download again",
     "work.ocr_partial": "Incomplete models · Retry download",
