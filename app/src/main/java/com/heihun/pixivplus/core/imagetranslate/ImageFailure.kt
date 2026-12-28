@@ -20,7 +20,7 @@ internal class ImageFailure(val stage: String, cause: Throwable) : Exception(sta
 }
 
 internal class ImageIssue(val kind: Kind, val number: Int? = null, val mapping: Mapping? = null) : IllegalArgumentException(kind.name) {
-    enum class Mapping { INVALID_JSON, INVALID_SHAPE, WRONG_COUNT, INVALID_ID, DUPLICATE_ID, EMPTY_TEXT, TOO_LONG }
+    enum class Mapping { INVALID_JSON, INVALID_SHAPE, INVALID_LINE, WRONG_COUNT, INVALID_ID, DUPLICATE_ID, EMPTY_TEXT, TOO_LONG }
     enum class Kind { HTTP, LIMIT, AUTH, RESPONSE, BOUNDS, OVERLAP, IDS, TEXT, NETWORK, CONFIG }
 }
 

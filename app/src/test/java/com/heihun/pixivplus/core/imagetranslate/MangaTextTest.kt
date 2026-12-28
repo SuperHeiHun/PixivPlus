@@ -3,6 +3,8 @@ package com.heihun.pixivplus.core.imagetranslate
 import org.junit.Assert.*
 import org.junit.Test
 import org.json.JSONObject
+import com.heihun.pixivplus.core.translate.OpenAiTranslationPolicy
+import com.heihun.pixivplus.core.translate.OpenAiTranslationPolicy.Format
 
 class MangaTextTest {
     @Test fun acceptsFencesAndExplicitWrappedIds() {
@@ -24,7 +26,8 @@ class MangaTextTest {
 
     @Test fun retriesBrokenPageWithIndependentLocalIds() {
         val calls = mutableListOf<Int>()
-        val result = MangaText.openAi(listOf("a", "b", "c"), "prev") { payload ->
+        val result = MangaText.openAi(listOf("a", "b", "c"), "prev") { payload, format ->
+            assertEquals(if (calls.isEmpty()) Format.PAGE_JSON else Format.PAGE_LINES, format)
             val input = JSONObject(payload)
             assertEquals("prev", input.getString("previous"))
             val page = input.getJSONArray("page")
@@ -43,7 +46,7 @@ class MangaTextTest {
     @Test fun noRetryOnHttpOrCancellation() {
         for (e in listOf(ImageIssue(ImageIssue.Kind.HTTP, 429), java.util.concurrent.CancellationException())) {
             var calls = 0
-            val error = runCatching { MangaText.openAi(listOf("a", "b"), "") { calls++; throw e } }.exceptionOrNull()
+            val error = runCatching { MangaText.openAi(listOf("a", "b"), "") { _, _ -> calls++; throw e } }.exceptionOrNull()
             assertSame(e, error)
             assertEquals(1, calls)
         }
@@ -51,12 +54,51 @@ class MangaTextTest {
 
     @Test fun boundedFailureHasNoResponseText() {
         var calls = 0
-        val error = runCatching { MangaText.openAi(List(4) { "original" }, "") {
+        val error = runCatching { MangaText.openAi(List(4) { "original" }, "") { _, _ ->
             calls++; """[{"id":0,"text":"PRIVATE"},{"id":0,"text":"PRIVATE"}]"""
         } }.exceptionOrNull() as ImageIssue
         assertEquals(2, calls)
         assertEquals(ImageIssue.Mapping.DUPLICATE_ID, error.mapping)
         assertFalse(ImageDiagnostics.technical(error).contains("PRIVATE"))
+    }
+
+    @Test fun malformedJsonUsesNumberedFallbackWithoutEscapingDialogue() {
+        val formats = mutableListOf<Format>()
+        val result = MangaText.openAi(listOf("a", "b", "c"), "") { _, format ->
+            formats.add(format)
+            when (formats.size) {
+                1 -> """[{"id":0,"text":"truncated"""
+                2 -> "```text\r\n#1: 他说\"你好\"！\r\n＃0：甲：乙\\丙\r\n```"
+                else -> "<think>thinking</think>\n#0: ？！"
+            }
+        }
+        assertEquals(listOf(Format.PAGE_JSON, Format.PAGE_LINES, Format.PAGE_LINES), formats)
+        assertEquals(listOf("甲：乙\\丙", "他说\"你好\"！", "？！"), result)
+    }
+
+    @Test fun numberedFallbackRejectsMissingDuplicatedAndUnlabelledText() {
+        for (bad in listOf("#0: 甲", "#0: 甲\n#0: 乙", "#0: 甲\n#2: 乙", "#0: 甲\n乙",
+            "#0: 甲\n#1:", "#0: 甲\n#1: 乙\nextra", "#0: 甲\n#1: " + "乙".repeat(2049))) {
+            assertNull(MangaText.parse(bad, 2))
+        }
+    }
+
+    @Test fun retryFailurePropagatesWithoutAnotherRequest() {
+        var calls = 0
+        val error = runCatching { MangaText.openAi(listOf("a"), "") { _, _ ->
+            calls++
+            if (calls == 1) "[{" else throw ImageIssue(ImageIssue.Kind.HTTP, 429)
+        } }.exceptionOrNull() as ImageIssue
+        assertEquals(429, error.number)
+        assertEquals(2, calls)
+    }
+
+    @Test fun retryPromptChangesOnlyForMangaFallback() {
+        fun prompt(format: Format) = JSONObject(OpenAiTranslationPolicy.requestBody("test", "zh-CN", "input", format))
+            .getJSONArray("messages").getJSONObject(0).getString("content")
+        assertTrue(prompt(Format.PAGE_LINES).contains("#0:"))
+        assertTrue(prompt(Format.PAGE_JSON).contains("JSON array"))
+        assertFalse(prompt(Format.TEXT).contains("#0:"))
     }
 
     @Test fun strictPageMapping() {

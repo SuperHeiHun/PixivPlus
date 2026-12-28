@@ -152,7 +152,7 @@ internal object ImageService {
             input.getJSONArray("page").getJSONObject(i).put("bbox", VisionPage.normalized(box, bitmap.width, bitmap.height))
         }
         val source = input.toString()
-        val body = JSONObject(Chat.requestBody(model, Translator.targetOf(store).code, source, manga = true))
+        val body = JSONObject(Chat.requestBody(model, Translator.targetOf(store).code, source, Chat.Format.PAGE_JSON))
         val messages = body.getJSONArray("messages")
         val system = messages.getJSONObject(0)
         system.put("content", if (full) VisionPage.PROMPT + Translator.targetOf(store).code
