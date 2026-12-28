@@ -3,12 +3,14 @@ package com.heihun.pixivplus.core.imagetranslate
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.config.ConfigStore
 import com.heihun.pixivplus.core.i18n.WorkText as W
+import com.heihun.pixivplus.core.imagetranslate.ImageIssue.Mapping
 import com.heihun.pixivplus.core.net.ProxyHttp
 import com.heihun.pixivplus.core.task.TaskExecution
 import com.heihun.pixivplus.core.translate.TranslationProvider
 import com.heihun.pixivplus.core.translate.Translator
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.net.URL
 import java.net.URLEncoder
 
@@ -19,19 +21,60 @@ internal object MangaText {
         return JSONObject().put("previous", previous.takeLast(600)).put("page", items).toString()
     }
 
-    fun parse(raw: String, count: Int): List<String>? = runCatching {
-        val items = JSONArray(raw.trim().removePrefix("```json").removeSuffix("```").trim())
-        require(items.length() == count)
+    fun parse(raw: String, count: Int): List<String>? = try { decode(raw, count) } catch (_: ImageIssue) { null }
+
+    private fun decode(raw: String, count: Int): List<String> {
+        var body = raw.trim().removePrefix("\uFEFF").trimStart()
+        if (body.startsWith("<think>") && "</think>" in body) body = body.substringAfter("</think>").trim()
+        if (body.startsWith("```") && body.endsWith("```") && body.length >= 6) {
+            body = body.drop(3).dropLast(3).trim()
+            if (body.startsWith("json", ignoreCase = true)) body = body.drop(4).trimStart()
+        }
+        val root = try {
+            val reader = JSONTokener(body)
+            reader.nextValue().also {
+                if (reader.nextClean() != '\u0000') throw ImageIssue(ImageIssue.Kind.RESPONSE, mapping = Mapping.INVALID_JSON)
+            }
+        } catch (_: org.json.JSONException) {
+            throw ImageIssue(ImageIssue.Kind.RESPONSE, mapping = Mapping.INVALID_JSON)
+        }
+        val items = when (root) {
+            is JSONArray -> root
+            is JSONObject -> if (count == 1 && root.has("id")) JSONArray().put(root) else
+                listOf("page", "translations", "items", "results", "data").mapNotNull { root.optJSONArray(it) }.singleOrNull()
+            else -> null
+        } ?: throw ImageIssue(ImageIssue.Kind.RESPONSE, mapping = Mapping.INVALID_SHAPE)
+        if (items.length() != count) throw ImageIssue(ImageIssue.Kind.TEXT, items.length(), Mapping.WRONG_COUNT)
         val output = arrayOfNulls<String>(count)
         repeat(count) { i ->
-            val item = items.getJSONObject(i)
-            val id = item.get("id") as Int
-            val text = (item.get("text") as String).trim()
-            require(id in output.indices && output[id] == null && text.length in 1..2048)
+            val item = items.optJSONObject(i) ?: throw ImageIssue(ImageIssue.Kind.RESPONSE, i, Mapping.INVALID_SHAPE)
+            val id = when (val value = item.opt("id")) {
+                is Int -> value
+                is String -> value.toIntOrNull()?.takeIf { it.toString() == value }
+                else -> null
+            }
+            if (id == null || id !in output.indices) throw ImageIssue(ImageIssue.Kind.IDS, i, Mapping.INVALID_ID)
+            if (output[id] != null) throw ImageIssue(ImageIssue.Kind.IDS, id, Mapping.DUPLICATE_ID)
+            val text = ((if (item.has("text")) item.opt("text") else item.opt("translation")) as? String)?.trim()
+            if (text.isNullOrEmpty()) throw ImageIssue(ImageIssue.Kind.TEXT, id, Mapping.EMPTY_TEXT)
+            if (text.length > 2048) throw ImageIssue(ImageIssue.Kind.TEXT, id, Mapping.TOO_LONG)
             output[id] = text
         }
-        output.map { requireNotNull(it) }
-    }.getOrNull()
+        return output.map { requireNotNull(it) }
+    }
+
+    /** Retry only malformed assistant content, never transport/auth failures. Each batch owns its ID space. */
+    fun openAi(lines: List<String>, previous: String, send: (String) -> String): List<String> {
+        if (lines.isEmpty()) return emptyList()
+        val raw = send(request(lines, previous))
+        try { return decode(raw, lines.size) } catch (_: ImageIssue) {
+            val size = (lines.size + 1) / 2
+            return lines.chunked(size).flatMap { part ->
+                TaskExecution.check()
+                decode(send(request(part, previous)), part.size)
+            }
+        }
+    }
 
     fun batch(lines: List<String>, send: (List<String>) -> String): List<String> {
         val translations = mutableMapOf<String, String>()
@@ -70,9 +113,9 @@ internal object MangaText {
     fun translate(store: ConfigStore, regions: List<Region>, previous: String = "", narPage: Boolean = false): List<Region> {
         if (regions.isEmpty()) return emptyList()
         val lines = if (store.get(ConfigKeys.TRANSLATE_PROVIDER) == TranslationProvider.OPENAI_CHAT) {
-            val response = Translator.requestOpenAiPage(store, request(regions.map { it.text }, previous))
-            if (response == null) failed(Translator.lastError)
-            parse(response, regions.size) ?: throw ImageIssue(ImageIssue.Kind.TEXT)
+            openAi(regions.map { it.text }, previous) { payload ->
+                Translator.requestOpenAiPage(store, payload) ?: failed(Translator.lastError)
+            }
         } else if (narPage) google(store, regions.map { it.text }) else regions.mapIndexed { i, region ->
             TaskExecution.progress(W.TRANSLATING(), i + 1, regions.size)
             val result = Translator.translate(store, region.text)

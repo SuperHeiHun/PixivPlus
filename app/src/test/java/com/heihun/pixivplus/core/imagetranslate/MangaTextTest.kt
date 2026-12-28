@@ -2,8 +2,63 @@ package com.heihun.pixivplus.core.imagetranslate
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONObject
 
 class MangaTextTest {
+    @Test fun acceptsFencesAndExplicitWrappedIds() {
+        val rows = """[{"id":"1","translation":"乙"},{"id":0,"text":"甲"}]"""
+        for (key in listOf("page", "translations", "results", "items", "data")) {
+            val raw = "\uFEFF<think>planning</think>\n```JSON\n{\"$key\":$rows}\n```"
+            assertEquals(listOf("甲", "乙"), MangaText.parse(raw, 2))
+        }
+        assertEquals(listOf("甲"), MangaText.parse("""{"id":"0","text":"甲"}""", 1))
+    }
+
+    @Test fun rejectsAmbiguousOrUnnumberedReplies() {
+        val a = """[{"id":0,"text":"甲"}]"""
+        for (raw in listOf("$a$a", "[\"甲\"]", "{\"page\":$a,\"items\":$a}", a.replace(":0", ":1"),
+            a.replace(":0", ":0.1"), a.replace(":0", ":\"00\""), a.replace("甲", " "), a.replace("甲", "字".repeat(2049)))) {
+            assertNull(MangaText.parse(raw, 1))
+        }
+    }
+
+    @Test fun retriesBrokenPageWithIndependentLocalIds() {
+        val calls = mutableListOf<Int>()
+        val result = MangaText.openAi(listOf("a", "b", "c"), "prev") { payload ->
+            val input = JSONObject(payload)
+            assertEquals("prev", input.getString("previous"))
+            val page = input.getJSONArray("page")
+            calls.add(page.length())
+            assertEquals(0, page.getJSONObject(0).getInt("id"))
+            when (calls.size) {
+                1 -> "[{"
+                2 -> """[{"id":1,"text":"乙"},{"id":0,"text":"甲"}]"""
+                else -> """[{"id":0,"text":"丙"}]"""
+            }
+        }
+        assertEquals(listOf(3, 2, 1), calls)
+        assertEquals(listOf("甲", "乙", "丙"), result)
+    }
+
+    @Test fun noRetryOnHttpOrCancellation() {
+        for (e in listOf(ImageIssue(ImageIssue.Kind.HTTP, 429), java.util.concurrent.CancellationException())) {
+            var calls = 0
+            val error = runCatching { MangaText.openAi(listOf("a", "b"), "") { calls++; throw e } }.exceptionOrNull()
+            assertSame(e, error)
+            assertEquals(1, calls)
+        }
+    }
+
+    @Test fun boundedFailureHasNoResponseText() {
+        var calls = 0
+        val error = runCatching { MangaText.openAi(List(4) { "original" }, "") {
+            calls++; """[{"id":0,"text":"PRIVATE"},{"id":0,"text":"PRIVATE"}]"""
+        } }.exceptionOrNull() as ImageIssue
+        assertEquals(2, calls)
+        assertEquals(ImageIssue.Mapping.DUPLICATE_ID, error.mapping)
+        assertFalse(ImageDiagnostics.technical(error).contains("PRIVATE"))
+    }
+
     @Test fun strictPageMapping() {
         val a = """{"id":0,"text":"甲"}"""
         val b = """{"id":1,"text":"乙"}"""

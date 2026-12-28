@@ -19,7 +19,8 @@ internal class ImageFailure(val stage: String, cause: Throwable) : Exception(sta
     }
 }
 
-internal class ImageIssue(val kind: Kind, val number: Int? = null) : IllegalArgumentException(kind.name) {
+internal class ImageIssue(val kind: Kind, val number: Int? = null, val mapping: Mapping? = null) : IllegalArgumentException(kind.name) {
+    enum class Mapping { INVALID_JSON, INVALID_SHAPE, WRONG_COUNT, INVALID_ID, DUPLICATE_ID, EMPTY_TEXT, TOO_LONG }
     enum class Kind { HTTP, LIMIT, AUTH, RESPONSE, BOUNDS, OVERLAP, IDS, TEXT, NETWORK, CONFIG }
 }
 
@@ -28,7 +29,7 @@ internal object ImageDiagnostics {
     fun technical(error: Throwable): String {
         val chain = generateSequence(error) { it.cause }.take(6).toList()
         val types = chain.filterNot { it is ImageFailure }.map {
-            if (it is ImageIssue) listOfNotNull(it.kind.name, it.number).joinToString(" ")
+            if (it is ImageIssue) listOfNotNull(it.kind.name, it.mapping?.name, it.number).joinToString(" ")
             else it.javaClass.simpleName.ifEmpty { "Throwable" }
         }.distinct().joinToString(" → ")
         val site = chain.asReversed().firstNotNullOfOrNull { t -> t.stackTrace.firstOrNull {
