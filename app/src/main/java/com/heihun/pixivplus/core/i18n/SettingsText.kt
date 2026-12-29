@@ -1,6 +1,8 @@
 package com.heihun.pixivplus.core.i18n
 
 internal object SettingsText {
+    val IMAGE_TRANSLATE_ENABLED = Text("settings.image_translate_enabled")
+    val IMAGE_TRANSLATE_ENABLED_HINT = Text("settings.image_translate_enabled_hint")
     val IMAGE_TRANSLATE_HOLD = Text("settings.image_translate_hold")
     val IMAGE_TRANSLATE_MENU = Text("settings.image_translate_menu")
     val IMAGE_TRANSLATE_HINT = Text("settings.image_translate_hint")

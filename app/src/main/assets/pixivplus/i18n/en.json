@@ -498,6 +498,8 @@
     "settings.tasks_hint": "Downloads, translations, history and notifications",
     "settings.translate": "Caption and novel translation",
     "settings.translate_hint": "Translate captions or novels from the work menu. Image translation shares the service and language settings.",
+    "settings.image_translate_enabled": "Enable image translation",
+    "settings.image_translate_enabled_hint": "Turn off to hide image translation entries, cancel current image translation tasks and restore the original image. Entry, model and service settings are kept. Caption and novel translation are unaffected.",
     "settings.image_translate_hold": "Long press an image to translate in preview",
     "settings.image_translate_menu": "Show translation in the image preview menu",
     "settings.image_translate_hint": "Long press a still image in full screen for translation and export. Download local models manually. Standalone multimodal OCR requires no download.",

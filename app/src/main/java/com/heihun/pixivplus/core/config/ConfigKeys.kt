@@ -115,6 +115,7 @@ object ConfigKeys {
 
     /** 简介与小说翻译总开关。 */
     val TRANSLATE_ENABLED = ConfigKey("translate_enabled", false, { it.toString() }, { it.toBoolean() })
+    val IMAGE_TRANSLATE_ENABLED = ConfigKey("image_translate_enabled", false, { it.toString() }, { it.toBoolean() })
     val IMAGE_TRANSLATE_HOLD = ConfigKey("image_translate_hold", false, { it.toString() }, { it.toBoolean() })
     val IMAGE_TRANSLATE_MENU = ConfigKey("image_translate_menu", false, { it.toString() }, { it.toBoolean() })
     val MANGA_PREFETCH = ConfigKey("manga_prefetch", false, { it.toString() }, { it.toBoolean() })

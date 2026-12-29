@@ -7,7 +7,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.widget.ImageView
 import com.heihun.pixivplus.core.Host
-import com.heihun.pixivplus.core.config.ConfigKeys
+import com.heihun.pixivplus.core.config.ImageTranslationPolicy
 import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
@@ -44,7 +44,7 @@ internal class PreviewHold(private val activity: () -> Activity?) {
                     cancel()
                     val owner = activity() ?: return
                     if (owner.javaClass.name != ImageTranslation.FULLSCREEN ||
-                        !ConfigStoreRegistry.store.get(ConfigKeys.IMAGE_TRANSLATE_HOLD) ||
+                        !ImageTranslationPolicy.holdEnabled(ConfigStoreRegistry.store) ||
                         ImageTranslation.current(owner) !== image) return
                     val drawable = image.drawable ?: return
                     val point = floatArrayOf(event.x - image.paddingLeft, event.y - image.paddingTop)
@@ -58,7 +58,7 @@ internal class PreviewHold(private val activity: () -> Activity?) {
                     val hold = Runnable {
                         if (target !== image || activity() !== owner || !image.hasWindowFocus() ||
                             image.drawable !== drawable || ImageTranslation.current(owner) !== image ||
-                            !ConfigStoreRegistry.store.get(ConfigKeys.IMAGE_TRANSLATE_HOLD)) return@Runnable cancel()
+                            !ImageTranslationPolicy.holdEnabled(ConfigStoreRegistry.store)) return@Runnable cancel()
                         val stop = MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, x, y, 0)
                         try { image.dispatchTouchEvent(stop) } finally { stop.recycle() }
                         target = image

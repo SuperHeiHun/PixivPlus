@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.heihun.pixivplus.core.config.ConfigKeys as K
+import com.heihun.pixivplus.core.config.ImageTranslationPolicy
+import com.heihun.pixivplus.core.task.TaskCancelledException
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.imagetranslate.MangaPage
 import com.heihun.pixivplus.core.imagetranslate.MangaDialogue
@@ -34,32 +36,41 @@ internal class MangaSession(private val context: Context, val work: MangaSource)
         caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
     }.getOrDefault(false)
 
-    fun canPrefetch() = automatic && requested + 1 < work.urls.size && store.get(K.MANGA_PREFETCH) && wifi()
+    fun canPrefetch() = ImageTranslationPolicy.enabled(store) && automatic && requested + 1 < work.urls.size && store.get(K.MANGA_PREFETCH) && wifi()
+
+    private fun checkEnabled() {
+        TaskExecution.check()
+        if (!ImageTranslationPolicy.enabled(store)) throw TaskCancelledException()
+    }
 
     fun page(index: Int, refresh: Boolean = false, bitmap: (() -> Bitmap)? = null): MangaPage {
-        TaskExecution.check()
-        check(store.get(K.IMAGE_TRANSLATE_HOLD) || store.get(K.IMAGE_TRANSLATE_MENU))
+        checkEnabled()
         processing = index
         val url = work.urls[index]
         val contextText = dialogue.before(index)
         val page = processor.process(url, contextText, refresh) {
+            checkEnabled()
             if (bitmap != null) processor.sample(bitmap()) else processor.download(url)
         }
+        checkEnabled()
         dialogue.completed(index, contextText, page.text)
         results.record(index, processor.pageKey(url, contextText), page)
         return page
     }
 
     fun saveCurrent(handle: TaskHandle, bitmap: Bitmap, page: MangaPage, index: Int) {
+        checkEnabled()
         processing = index
         OutputTransaction(context, store.get(K.ILLUST_SAVE_FOLDER_URI)).use { output ->
             val file = processor.save(output, output.root, "${work.id}_p${index}_translated", processor.sample(bitmap), page)
+            checkEnabled()
             output.commit()
             handle.recordFiles(listOf(file))
         }
     }
 
     fun batch(handle: TaskHandle, save: Boolean, display: (Int, MangaPage) -> Unit): Int {
+        checkEnabled()
         val remaining = work.urls.indices.toMutableSet()
         val files = mutableListOf<SavedFile>()
         var empty = 0
@@ -67,7 +78,7 @@ internal class MangaSession(private val context: Context, val work: MangaSource)
         output.use {
             val folder = output?.createDirectory("${work.id}_translated")
             while (remaining.isNotEmpty()) {
-                TaskExecution.check()
+                checkEnabled()
                 val index = next(remaining, requested)
                 processing = index
                 val number = work.urls.size - remaining.size + 1
@@ -78,10 +89,12 @@ internal class MangaSession(private val context: Context, val work: MangaSource)
                 if (result.tiles.isEmpty()) empty++
                 if (index == requested) display(index, result)
                 if (output != null && folder != null) {
+                    checkEnabled()
                     files += processor.save(output, folder, "${work.id}_p${index}_translated", original(), result)
                 }
                 remaining.remove(index)
             }
+            checkEnabled()
             output?.commit()
             if (save) handle.recordFiles(files)
         }

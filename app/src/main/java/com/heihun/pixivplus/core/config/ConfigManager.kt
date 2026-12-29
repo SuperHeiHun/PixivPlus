@@ -34,11 +34,15 @@ class ConfigManager(private val prefs: SharedPreferences) : ConfigStore {
 
     init {
         try {
-            if (!prefs.contains(ConfigKeys.IMAGE_TRANSLATE_MENU.name) &&
-                !prefs.contains(ConfigKeys.IMAGE_TRANSLATE_HOLD.name)) {
-                val enabled = get(ConfigKeys.TRANSLATE_ENABLED).toString()
-                prefs.edit().putString(ConfigKeys.IMAGE_TRANSLATE_MENU.name, enabled)
-                    .putString(ConfigKeys.IMAGE_TRANSLATE_HOLD.name, enabled).apply()
+            val imageSettings = listOf(ConfigKeys.TRANSLATE_ENABLED, ConfigKeys.IMAGE_TRANSLATE_ENABLED,
+                ConfigKeys.IMAGE_TRANSLATE_HOLD, ConfigKeys.IMAGE_TRANSLATE_MENU).mapNotNull { key ->
+                readRaw(key.name)?.let { key.name to it }
+            }.toMap()
+            val migrated = ImageTranslationPolicy.migrate(imageSettings).filterKeys { it !in imageSettings }
+            if (migrated.isNotEmpty()) {
+                val editor = prefs.edit()
+                migrated.forEach { (key, value) -> editor.putString(key, value) }
+                editor.apply()
             }
             prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
         } catch (t: Throwable) {
@@ -92,7 +96,7 @@ class ConfigManager(private val prefs: SharedPreferences) : ConfigStore {
                 readRaw(name)?.let { name to it }
             }
             val editor = prefs.edit().clear()
-            for ((name, value) in values) {
+            for ((name, value) in ImageTranslationPolicy.migrate(values)) {
                 if (name in ConfigKeys.LOCAL_ONLY_NAMES) continue
                 editor.putString(name, value)
             }

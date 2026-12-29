@@ -498,6 +498,8 @@
     "settings.tasks_hint": "下载与翻译、下载历史及通知",
     "settings.translate": "简介与小说翻译",
     "settings.translate_hint": "在作品菜单翻译简介或小说。翻译服务与目标语言也用于图片翻译。",
+    "settings.image_translate_enabled": "启用图片翻译",
+    "settings.image_translate_enabled_hint": "关闭后隐藏图片翻译入口、取消当前图片翻译任务并恢复原图。保留入口、模型和服务配置，不影响简介与小说翻译。",
     "settings.image_translate_hold": "图片预览长按图片显示翻译",
     "settings.image_translate_menu": "图片预览右上菜单显示翻译",
     "settings.image_translate_hint": "在全屏预览中长按静态图片，打开翻译与保存弹窗。本机模型需手动下载，多模态独立识别无需下载。",

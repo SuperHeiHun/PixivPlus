@@ -6,11 +6,13 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import com.heihun.pixivplus.core.config.ConfigKeys as K
 import com.heihun.pixivplus.core.config.ConfigStore
+import com.heihun.pixivplus.core.config.ImageTranslationPolicy
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.media.MediaRepository
 import com.heihun.pixivplus.core.media.OutputTransaction
 import com.heihun.pixivplus.core.media.SavedFile
 import com.heihun.pixivplus.core.task.TaskExecution
+import com.heihun.pixivplus.core.task.TaskCancelledException
 import com.heihun.pixivplus.core.translate.TranslationProvider
 import java.io.File
 
@@ -54,11 +56,17 @@ internal class MangaProcessor(private val context: Context, private val store: C
 
     fun cachedPage(key: String) = cache.page(key)
 
-    fun process(version: String, previous: String, refresh: Boolean = false, source: () -> Bitmap): MangaPage {
+    private fun checkEnabled() {
         TaskExecution.check()
+        if (!ImageTranslationPolicy.enabled(store)) throw TaskCancelledException()
+    }
+
+    fun process(version: String, previous: String, refresh: Boolean = false, source: () -> Bitmap): MangaPage {
+        checkEnabled()
         val pageKey = pageKey(version, previous)
         MangaCache.reuse(refresh) { cache.page(pageKey) }?.let { return it }
         val bitmap = ImageFailure.during(W.IMAGE_LOAD_STAGE(), source)
+        checkEnabled()
         val w = bitmap.width; val h = bitmap.height
         val blocks = server?.let { ImageFailure.during(W.MANGA_REMOTE()) { ImageService.recognize(store, it, bitmap) } }
         val ocr = MangaCache.key(recognizer, "ocr-v4", version)
@@ -68,11 +76,12 @@ internal class MangaProcessor(private val context: Context, private val store: C
         }.also {
             if (cacheable && it.isNotEmpty()) cache.store(ocr, w, h, it)
         }
+        checkEnabled()
         val original = if (blocks != null || detected.size < 2) detected else MangaDialogue.order(
             detected.map { with(it.box) { VerticalText.Box(left, top, right, bottom) } }
         ).map { detected[it] }
         if (visionMode == VisionMode.DIRECT || visionMode == VisionMode.HYBRID) {
-            TaskExecution.check()
+            checkEnabled()
             val result = ImageFailure.during(translateStage()) { ImageService.translate(store, requireNotNull(vision), bitmap, original, previous) }
             return ImageFailure.during(W.MANGA_LAYOUT()) { MangaPage.render(bitmap, result, direction) }.also {
                 if (cacheable && (refresh || result.isNotEmpty())) cache.storePage(pageKey, it)
@@ -81,7 +90,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
         if (original.isEmpty()) return MangaPage(w, h, emptyList(), "").also {
             if (refresh && cacheable) cache.storePage(pageKey, it)
         }
-        TaskExecution.check()
+        checkEnabled()
         val translation = MangaCache.key(ocr, settings, vision.orEmpty(), if (ai) "dialogue-v2:${previous.takeLast(600)}" else "",
             *original.map { it.text }.toTypedArray())
         val cached = MangaCache.reuse(refresh) { cache.regions(translation, w, h) }?.takeIf { it.size == original.size }
@@ -99,6 +108,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
     }
 
     fun download(url: String): Bitmap {
+        checkEnabled()
         val file = File.createTempFile("plp-manga", ".tmp", context.cacheDir)
         try {
             MediaRepository.download(store, url, file)
@@ -124,7 +134,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
     /** Only the private working bitmap may be passed in. Host-owned bitmaps must never be painted on. */
     fun save(out: OutputTransaction, folder: OutputTransaction.Directory, name: String, bitmap: Bitmap,
              page: MangaPage): SavedFile {
-        TaskExecution.check()
+        checkEnabled()
         page.draw(Canvas(bitmap), bitmap.width, bitmap.height)
         val file = File.createTempFile("plp-page", ".png", context.cacheDir)
         try {

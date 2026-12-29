@@ -14,6 +14,7 @@ import android.widget.Toast
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.WorkContext
 import com.heihun.pixivplus.core.config.ConfigKeys
+import com.heihun.pixivplus.core.config.ImageTranslationPolicy
 import com.heihun.pixivplus.core.i18n.CommonText as C
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.log.ModuleLog
@@ -73,6 +74,21 @@ class TranslationFeature : ConfigurableFeature(
             view.removeCallbacks(pollTask)
             view.post(pollTask)
         }
+    }
+
+    override fun onConfigChanged(host: Host) {
+        val update = Runnable {
+            if (!ImageTranslation.enabled()) {
+                hold.cancel()
+                ImageTranslation.clear()
+            }
+            currentActivity?.window?.decorView?.let { view ->
+                view.removeCallbacks(pollTask)
+                view.post(pollTask)
+            }
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) update.run()
+        else android.os.Handler(android.os.Looper.getMainLooper()).post(update)
     }
 
     private companion object {
@@ -163,7 +179,7 @@ class TranslationFeature : ConfigurableFeature(
                     val enabled = ImageTranslation.enabled()
                     if (!enabled) ImageTranslation.clear()
                     val title = if (enabled) ImageTranslation.title(activity) else null
-                    val showMenu = ConfigStoreRegistry.store.get(ConfigKeys.IMAGE_TRANSLATE_MENU)
+                    val showMenu = ImageTranslationPolicy.menuEnabled(ConfigStoreRegistry.store)
                     for (toolbar in MenuHooks.findToolbars(activity.window.decorView)) {
                         val menu = MenuHooks.readMenu(toolbar) ?: continue
                         if (showMenu && title != null) {

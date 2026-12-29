@@ -97,6 +97,11 @@ internal object OcrSettingsDialog {
         }
         content.addView(UiKit.paragraph(activity, S.IMAGE_TRANSLATE_HINT()))
         val card = UiKit.card(activity)
+        card.addView(UiKit.switchRow(activity, S.IMAGE_TRANSLATE_ENABLED(), S.IMAGE_TRANSLATE_ENABLED_HINT(),
+            store.get(ConfigKeys.IMAGE_TRANSLATE_ENABLED)) {
+            store.put(ConfigKeys.IMAGE_TRANSLATE_ENABLED, it)
+        })
+        card.addView(UiKit.divider(activity, 16, 16))
         card.addView(UiKit.switchRow(activity, S.IMAGE_TRANSLATE_HOLD(), null, store.get(ConfigKeys.IMAGE_TRANSLATE_HOLD)) {
             store.put(ConfigKeys.IMAGE_TRANSLATE_HOLD, it)
         })
