@@ -15,7 +15,7 @@ import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
-/** 6.192.1: zv6.c embeds a native TextView; qn9 variant 1 updates its text/maxLines. */
+/** Version-specific native TextView updater, restricted to the matching author's restored bio. */
 internal class AuthorProfileBioLinks(private val profileEnabled: () -> Boolean) {
     private data class Binding(val authorId: Long, val source: String)
     private data class Source(val bio: String, val html: String)
@@ -24,15 +24,19 @@ internal class AuthorProfileBioLinks(private val profileEnabled: () -> Boolean) 
     private val sources = ConcurrentHashMap<Long, Source>()
 
     fun install(host: Host) {
-        val updater = sequenceOf("qn9", "defpackage.qn9")
+        val profile = AuthorProfileHostContract.forHost(host.versionName, host.versionCode) ?: return
+        val updater = sequenceOf(profile.bioUpdater, "defpackage.${profile.bioUpdater}")
             .mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }.firstOrNull() ?: run {
             ModuleLog.w(TAG, "native biography text updater not found")
             return
         }
+        if (ReflectUtil.findField(updater, "a")?.type?.name != profile.bioVariantType ||
+            ReflectUtil.findField(updater, "b")?.type != String::class.java ||
+            ReflectUtil.findField(updater, "c")?.type != Int::class.javaPrimitiveType) return
         val invoke = ReflectUtil.findMethod(updater, "invoke", Any::class.java) ?: return
         XposedBridge.hookMethod(invoke, object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
-                if (param.hasThrowable() || ReflectUtil.readField(param.thisObject, "a") != 1) return
+                if (param.hasThrowable() || !profile.isBioVariant(ReflectUtil.readField(param.thisObject, "a"))) return
                 val view = param.args.firstOrNull() as? TextView ?: return
                 val source = ReflectUtil.readField(param.thisObject, "b") as? String ?: return
                 try {

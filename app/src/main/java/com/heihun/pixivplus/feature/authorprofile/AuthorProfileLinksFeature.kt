@@ -43,10 +43,18 @@ internal class AuthorProfileLinksFeature : ConfigurableFeature(
     private val biosByAuthor = ConcurrentHashMap<Long, String>()
     private val bioLinks = AuthorProfileBioLinks(::isEnabled)
     private var installed = false
+    private var contract: AuthorProfileHostContract? = null
 
     override fun hook(host: Host) {
-        if (installed || host.versionName != "6.192.1") return
+        if (installed) return
+        val profile = AuthorProfileHostContract.forHost(host.versionName, host.versionCode) ?: return
         val activityClass = ReflectUtil.loadClass(host.classLoader, PROFILE_ACTIVITY) ?: return
+        val bindingType = ReflectUtil.findMethod(activityClass, profile.bindingGetter)?.returnType ?: return
+        if (ReflectUtil.findField(bindingType, "l")?.type?.name != RECYCLER_VIEW ||
+            ReflectUtil.findField(bindingType, "f")?.type?.name != "androidx.coordinatorlayout.widget.CoordinatorLayout") return
+        val adapterType = ReflectUtil.loadClass(host.classLoader, profile.adapter) ?: return
+        if (ReflectUtil.findField(adapterType, "u")?.type?.name != profile.userClass) return
+        contract = profile
         val create = ReflectUtil.findMethod(activityClass, "onCreate", android.os.Bundle::class.java) ?: return
         try {
             XposedBridge.hookMethod(create, object : XC_MethodHook() {
@@ -72,7 +80,7 @@ internal class AuthorProfileLinksFeature : ConfigurableFeature(
             bioLinks.install(host)
             hookRecyclerScroll(host)
             installed = true
-            ModuleLog.i(displayName, "profile RecyclerView header layout hooks installed")
+            ModuleLog.i(displayName, "${host.versionName} profile RecyclerView header layout hooks installed")
         } catch (t: Throwable) {
             ModuleLog.w(displayName, "profile layout hooks failed (${t.javaClass.simpleName})")
         }
@@ -95,7 +103,8 @@ internal class AuthorProfileLinksFeature : ConfigurableFeature(
     }
 
     private fun hookProfileAdapter(host: Host) {
-        val adapterClass = sequenceOf("tia", PROFILE_ADAPTER_CLASS)
+        val profile = contract ?: return
+        val adapterClass = sequenceOf(profile.adapter, "defpackage.${profile.adapter}")
             .mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }.firstOrNull() ?: run {
             ModuleLog.w(displayName, "profile adapter class not found; native biography hook skipped")
             return
@@ -110,14 +119,14 @@ internal class AuthorProfileLinksFeature : ConfigurableFeature(
             override fun beforeHookedMethod(param: MethodHookParam) {
                 if (!isEnabled()) return
                 val holder = param.args.getOrNull(0) ?: return
-                if (holder.javaClass.name !in setOf("cja", PROFILE_HEADER_HOLDER_CLASS)) return
+                if (holder.javaClass.name !in setOf(profile.headerHolder, "defpackage.${profile.headerHolder}")) return
                 if ((param.args.getOrNull(1) as? Int) != PROFILE_HEADER_POSITION) return
                 val adapter = param.thisObject ?: return
                 val user = ReflectUtil.readField(adapter, "u") ?: return
-                if (user.javaClass.name != PIXIV_USER_CLASS) return
-                val authorId = (ReflectUtil.readField(user, "id") as? Number)?.toLong() ?: return
+                if (user.javaClass.name != profile.userClass) return
+                val authorId = ReflectUtil.readField(user, profile.idField) as? Long ?: return
                 val bio = biosByAuthor[authorId]?.takeIf(String::isNotBlank) ?: return
-                val comment = ReflectUtil.readField(user, "comment") as? String
+                val comment = ReflectUtil.readField(user, profile.commentField) as? String
                 if (!comment.isNullOrBlank()) return
                 val field = ReflectUtil.findField(adapter.javaClass, "u") ?: return
                 val replacement = copyUserWithComment(user, bio) ?: return
@@ -147,26 +156,7 @@ internal class AuthorProfileLinksFeature : ConfigurableFeature(
     }
 
     private fun copyUserWithComment(user: Any, comment: String): Any? {
-        return try {
-            val constructor = user.javaClass.declaredConstructors.firstOrNull { candidate ->
-                candidate.parameterTypes.size == 9 && candidate.parameterTypes[0] == Long::class.javaPrimitiveType
-            } ?: return null
-            constructor.isAccessible = true
-            constructor.newInstance(
-                (ReflectUtil.readField(user, "id") as Number).toLong(),
-                ReflectUtil.readField(user, "name"),
-                ReflectUtil.readField(user, "account"),
-                comment,
-                ReflectUtil.readField(user, "profileImageUrls"),
-                ReflectUtil.readField(user, "isFollowed") as Boolean,
-                ReflectUtil.readField(user, "isAccessBlockingUser"),
-                ReflectUtil.readField(user, "isAcceptRequest") as Boolean,
-                ReflectUtil.readField(user, "restrictionAttributes")
-            )
-        } catch (t: Throwable) {
-            ModuleLog.w(displayName, "PixivUser copy failed (${t.javaClass.simpleName})")
-            null
-        }
+        return contract?.copyUserWithComment(user, comment)
     }
 
     private fun installPage(activity: Activity) {
@@ -192,7 +182,7 @@ internal class AuthorProfileLinksFeature : ConfigurableFeature(
     }
 
     private fun binding(activity: Activity): Any? =
-        ReflectUtil.invoke(activity, ReflectUtil.findMethod(activity.javaClass, "l"))
+        contract?.let { ReflectUtil.invoke(activity, ReflectUtil.findMethod(activity.javaClass, it.bindingGetter)) }
 
     private fun hookRecyclerScroll(host: Host) {
         val recyclerClass = ReflectUtil.loadClass(host.classLoader, RECYCLER_VIEW) ?: return
@@ -275,10 +265,11 @@ internal class AuthorProfileLinksFeature : ConfigurableFeature(
         }
 
         private fun refreshNativeBio() {
+            val profile = contract ?: return
             val adapter = ReflectUtil.invoke(recycler, ReflectUtil.findMethod(recycler.javaClass, "getAdapter")) ?: return
             val user = ReflectUtil.readField(adapter, "u") ?: return
-            if (user.javaClass.name != PIXIV_USER_CLASS) return
-            val userId = (ReflectUtil.readField(user, "id") as? Number)?.toLong() ?: return
+            if (user.javaClass.name != profile.userClass) return
+            val userId = ReflectUtil.readField(user, profile.idField) as? Long ?: return
             if (userId != authorId) return
             val count = ReflectUtil.invoke(adapter, ReflectUtil.findMethod(adapter.javaClass, "getItemCount")) as? Int ?: 0
             if (count <= PROFILE_HEADER_POSITION) return
@@ -376,7 +367,8 @@ internal class AuthorProfileLinksFeature : ConfigurableFeature(
                 val holder = ReflectUtil.invoke(recycler,
                     ReflectUtil.findMethod(recycler.javaClass, "getChildViewHolder", View::class.java), child) ?: continue
                 val itemType = ReflectUtil.invoke(holder, ReflectUtil.findMethod(holder.javaClass, "getItemViewType")) as? Int ?: continue
-                if (AuthorProfileLayoutPolicy.isProfileHeader(position, itemType, holder.javaClass.name)) return child
+                val profile = contract ?: return null
+                if (AuthorProfileLayoutPolicy.isProfileHeader(position, itemType, holder.javaClass.name, profile.headerHolder)) return child
             }
             return null
         }
@@ -477,9 +469,6 @@ internal class AuthorProfileLinksFeature : ConfigurableFeature(
 
     private companion object {
         const val PROFILE_ACTIVITY = "jp.pxv.android.feature.userprofile.activity.UserProfileActivity"
-        const val PIXIV_USER_CLASS = "jp.pxv.android.domain.commonentity.PixivUser"
-        const val PROFILE_ADAPTER_CLASS = "defpackage.tia"
-        const val PROFILE_HEADER_HOLDER_CLASS = "defpackage.cja"
         const val RECYCLER_VIEW = "androidx.recyclerview.widget.RecyclerView"
         const val USER_ID_EXTRA = "USER_ID"
         const val PROFILE_HEADER_POSITION = 0
