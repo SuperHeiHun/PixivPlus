@@ -4,6 +4,43 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BubbleLayoutTest {
+    @Test fun paddingUsesEachAxisWithoutConsumingSmallCrops() {
+        assertEquals(4, BubbleLayout.padding(50))
+        assertEquals(24, BubbleLayout.padding(400))
+        for (length in 5..1920) assertTrue(BubbleLayout.padding(length) * 2 < length)
+        assertTrue(BubbleLayout.padding(200) > BubbleLayout.padding(40))
+    }
+
+    @Test fun textAreaAvoidsEdgeConnectedOutlineAndKeepsCropCentre() {
+        val protected = BooleanArray(40 * 80)
+        for (y in 0 until 80) for (x in 0..3) protected[y * 40 + x] = true
+        for (y in 65 until 80) for (x in 0 until 40) protected[y * 40 + x] = true
+        val area = BubbleMask.textArea(protected, 40, 80)!!
+        assertEquals(BubbleMask.Area(4, 0, 40, 65), area)
+        for (y in area.top until area.bottom) for (x in area.left until area.right)
+            assertFalse(protected[y * 40 + x])
+        assertEquals(BubbleMask.Area(0, 0, 40, 80), BubbleMask.textArea(BooleanArray(3200), 40, 80))
+        protected[40 * 40 + 20] = true
+        assertNull(BubbleMask.textArea(protected, 40, 80))
+    }
+
+    @Test fun safeTextAreaMatchesExhaustiveSmallSyntheticShapes() {
+        val random = java.util.Random(17)
+        repeat(100) {
+            val w = 3 + random.nextInt(5); val h = 3 + random.nextInt(5)
+            val mask = BooleanArray(w * h) { random.nextInt(6) == 0 }
+            var largest = 0
+            for (l in 0..w / 2) for (r in w / 2 + 1..w)
+                for (t in 0..h / 2) for (b in h / 2 + 1..h) {
+                    if ((t until b).all { y -> (l until r).none { x -> mask[y * w + x] } })
+                        largest = maxOf(largest, (r - l) * (b - t))
+                }
+            val actual = BubbleMask.textArea(mask, w, h)
+            assertEquals(largest, actual?.let { it.width * it.height } ?: 0)
+            if (actual != null) for (y in actual.top until actual.bottom) for (x in actual.left until actual.right)
+                assertFalse(mask[y * w + x])
+        }
+    }
     @Test fun automaticDirectionRespectsLatinAndExplicitParagraphs() {
         assertTrue(BubbleLayout.automaticVertical("你好吗？", true))
         assertFalse(BubbleLayout.automaticVertical("Hello世界", true))

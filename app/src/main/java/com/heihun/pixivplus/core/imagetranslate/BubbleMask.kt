@@ -4,7 +4,39 @@ import kotlin.math.abs
 
 /** A transparent repair patch. Mixed borders and dense illustrations fall back to a caption. */
 internal object BubbleMask {
-    data class Patch(val pixels: IntArray, val dark: Boolean)
+    data class Area(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        val width get() = right - left
+        val height get() = bottom - top
+    }
+    data class Patch(val pixels: IntArray, val dark: Boolean, val area: Area? = null)
+
+    /** Largest clear rectangle containing the crop centre. Never move text into a distant corner. */
+    fun textArea(protected: BooleanArray, width: Int, height: Int): Area? {
+        require(width > 0 && height > 0 && protected.size == width * height)
+        val heights = IntArray(width)
+        val stack = IntArray(width + 1)
+        var best: Area? = null
+        var largest = 0
+        for (y in 0 until height) {
+            for (x in 0 until width) heights[x] = if (protected[y * width + x]) 0 else heights[x] + 1
+            var count = 0
+            for (x in 0..width) {
+                val current = if (x == width) 0 else heights[x]
+                while (count > 0 && heights[stack[count - 1]] > current) {
+                    val h = heights[stack[--count]]
+                    val left = if (count == 0) 0 else stack[count - 1] + 1
+                    val top = y + 1 - h
+                    val area = (x - left) * h
+                    if (area > largest && width / 2 in left until x && height / 2 in top..y) {
+                        best = Area(left, top, x, y + 1)
+                        largest = area
+                    }
+                }
+                if (x < width) stack[count++] = x
+            }
+        }
+        return best
+    }
 
     private fun channel(pixel: Int, shift: Int) = pixel ushr shift and 255
     private fun distance(a: Int, b: Int) = maxOf(abs(channel(a, 16) - channel(b, 16)),
@@ -90,6 +122,9 @@ internal object BubbleMask {
                     if (!protected[p]) patch[p] = fill
                 }
         }
-        return if (ink < 3 || ink > src.size * 0.42) null else Patch(patch, dark)
+        if (ink < 3 || ink > src.size * 0.42) return null
+        // An empty area makes the renderer skip this overlay instead of painting a caption over contours.
+        val area = textArea(protected, width, height) ?: Area(0, 0, 0, 0)
+        return Patch(patch, dark, area)
     }
 }

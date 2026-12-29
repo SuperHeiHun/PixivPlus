@@ -59,7 +59,14 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
                 val text = region.text.trim()
                 val vertical = direction == "vertical" || (direction == "auto" &&
                     BubbleLayout.automaticVertical(text, region.vertical ?: (h > w * 1.25)))
-                if (!typeset(canvas, text, dark, vertical, if (protectArt) maxOf(bitmap.width, bitmap.height) / 148 else 0)) {
+                val area = patch?.area ?: BubbleMask.Area(0, 0, w, h)
+                canvas.save()
+                canvas.clipRect(area.left, area.top, area.right, area.bottom)
+                canvas.translate(area.left.toFloat(), area.top.toFloat())
+                val fits = typeset(canvas, text, dark, vertical,
+                    if (protectArt) maxOf(bitmap.width, bitmap.height) / 148 else 0, area.width, area.height)
+                canvas.restore()
+                if (!fits) {
                     tile.recycle()
                     return@mapIndexedNotNull null
                 }
@@ -68,9 +75,10 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
             return MangaPage(bitmap.width, bitmap.height, tiles, regions.joinToString("\n") { it.text })
         }
 
-        private fun typeset(canvas: Canvas, text: String, dark: Boolean, vertical: Boolean, minimum: Int): Boolean {
-            val margin = (minOf(canvas.width, canvas.height) / 14).coerceIn(1, 8)
-            val w = canvas.width - margin * 2; val h = canvas.height - margin * 2
+        private fun typeset(canvas: Canvas, text: String, dark: Boolean, vertical: Boolean, minimum: Int,
+                            width: Int, height: Int): Boolean {
+            val marginX = BubbleLayout.padding(width); val marginY = BubbleLayout.padding(height)
+            val w = width - marginX * 2; val h = height - marginY * 2
             if (w <= 0 || h <= 0 || text.isBlank()) return false
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = if (dark) Color.WHITE else Color.BLACK }
             val glyphs = if (vertical) text.filterNot { it.isWhitespace() }.codePoints().toArray() else IntArray(0)
@@ -95,7 +103,7 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
             if (!vertical) {
                 val layout = horizontal()
                 if (layout.height > h || (0 until layout.lineCount).any { layout.getLineMax(it) > w }) return false
-                canvas.translate(margin.toFloat(), (canvas.height - layout.height) / 2f)
+                canvas.translate(marginX.toFloat(), (height - layout.height) / 2f)
                 layout.draw(canvas)
                 return true
             }
@@ -106,13 +114,13 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
             paint.textSize = step * .9f
             var offset = 0
             sizes.forEachIndexed { column, size ->
-                val baseline = (canvas.height - (size - 1) * low - paint.ascent() - paint.descent()) / 2f
+                val baseline = (height - (size - 1) * low - paint.ascent() - paint.descent()) / 2f
                 repeat(size) { row ->
                 val cp = glyphs[offset++]
                 val glyph = BubbleLayout.verticalGlyph(cp).let {
                     if (paint.hasGlyph(it)) it else String(Character.toChars(cp))
                 }
-                val x = (canvas.width + (sizes.size - 1) * low) / 2f - column * low
+                val x = (width + (sizes.size - 1) * low) / 2f - column * low
                 val corner = BubbleLayout.cornerPunctuation(cp)
                 val measured = paint.measureText(glyph)
                 val scale = minOf(1f, low * .94f / measured.coerceAtLeast(1f))
@@ -120,10 +128,10 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
                 paint.getTextBounds(glyph, 0, glyph.length, bounds)
                 val half = measured * scale / 2f
                 val cellX = (x + if (corner) low * .22f else 0f)
-                    .coerceIn(margin + half, canvas.width - margin - half)
+                    .coerceIn(marginX + half, width - marginX - half)
                 val desiredY = baseline + row * low - if (corner) low * .22f else 0f
-                val minY = margin - bounds.top.toFloat()
-                val maxY = canvas.height - margin - bounds.bottom.toFloat()
+                val minY = marginY - bounds.top.toFloat()
+                val maxY = height - marginY - bounds.bottom.toFloat()
                 val cellY = if (minY <= maxY) desiredY.coerceIn(minY, maxY) else desiredY
                 canvas.save()
                 canvas.scale(scale, 1f, cellX, cellY)

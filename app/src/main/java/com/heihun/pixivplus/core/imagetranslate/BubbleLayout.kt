@@ -1,7 +1,9 @@
 package com.heihun.pixivplus.core.imagetranslate
 
 internal object BubbleLayout {
-    const val VERSION = "typeset-v2"
+    const val VERSION = "typeset-v3"
+    /** Each axis owns its padding, so tall narrow crops still have breathing room at both ends. */
+    fun padding(length: Int) = (length * .08f).toInt().coerceIn(2, 24)
     fun automaticVertical(text: String, preferred: Boolean): Boolean {
         if (!preferred || '\n' in text.trim()) return false
         val points = text.codePoints().toArray()
