@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MyPageSlimPolicyTest {
+    @Test fun `new byte upload variant is recognized without accepting unrelated values`() {
+        assertTrue(MyPageSlimPolicy.isUploadVariant(9.toByte(), 9))
+        assertTrue(MyPageSlimPolicy.isUploadVariant(20, 20))
+        assertFalse(MyPageSlimPolicy.isUploadVariant(20.toByte(), 9))
+        assertFalse(MyPageSlimPolicy.isUploadVariant(9L, 9))
+        assertFalse(MyPageSlimPolicy.isUploadVariant(9.0, 9))
+        assertFalse(MyPageSlimPolicy.isUploadVariant("9", 9))
+        assertFalse(MyPageSlimPolicy.isUploadVariant(null, 9))
+    }
     @Test fun `disabled simplification keeps every row`() {
         assertTrue(MyPageSlimPolicy.hidden(false, MyPageSlimPolicy.entries).isEmpty())
     }

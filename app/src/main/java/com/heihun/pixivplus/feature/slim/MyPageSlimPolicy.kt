@@ -18,6 +18,9 @@ internal object MyPageSlimPolicy {
         "mute" to "feature_mypage_ic_mute", "help" to "feature_mypage_ic_help", "about" to "feature_mypage_ic_about")
     val entries = rowResources.keys + setOf("premium", "upload")
 
+    fun isUploadVariant(value: Any?, expected: Int): Boolean =
+        (value is Int || value is Byte) && (value as Number).toInt() == expected
+
     fun hidden(enabled: Boolean, configured: Set<String>): Set<String> = if (enabled) configured.intersect(entries) else emptySet()
 
     fun rowKey(iconName: String?, title: String, labels: Map<String, String>): String? {
