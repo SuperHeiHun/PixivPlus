@@ -36,6 +36,7 @@ internal object DetailFilterController {
         "jp.pxv.android.feature.illustviewer.detail.IllustDetailPagerActivity")
     private val main = Handler(Looper.getMainLooper())
     private var installed = false
+    private var contract: FilterHostContract? = null
     private var lastSignature: Signature? = null
     private data class Signature(
         val keywords: List<String>, val tags: List<String>, val authors: List<String>, val sensitive: Boolean,
@@ -75,15 +76,29 @@ internal object DetailFilterController {
     private var foreground = WeakReference<Activity>(null)
 
     fun install(host: Host) {
-        if (installed || host.versionName != "6.192.1") return
+        if (installed) return
+        val profile = FilterHostContract.forHost(host.versionName, host.versionCode) ?: return
         val application = host.application ?: return
-        val fragment = ReflectUtil.loadClass(host.classLoader, "a44") ?: return
-        val navigator = ReflectUtil.loadClass(host.classLoader, "c44") ?: return
+        val fragment = ReflectUtil.loadClass(host.classLoader, profile.fragment) ?: return
+        val navigator = ReflectUtil.loadClass(host.classLoader, profile.navigator) ?: return
         val create = ReflectUtil.findMethod(fragment, "onCreateView", android.view.LayoutInflater::class.java,
             ViewGroup::class.java, Bundle::class.java) ?: return
         val destroy = ReflectUtil.findMethod(fragment, "onDestroyView") ?: return
-        val base = ReflectUtil.loadClass(host.classLoader, "xd0") ?: return
+        val base = ReflectUtil.loadClass(host.classLoader, profile.detailBase) ?: return
         val selected = ReflectUtil.findMethod(base, "onPageSelected", Int::class.javaPrimitiveType!!) ?: return
+        if (ReflectUtil.findField(fragment, profile.illustField)?.type?.name != profile.illustClass) return
+        val binding = ReflectUtil.findField(fragment, "I")?.type ?: return
+        if (ReflectUtil.findField(binding, profile.toolbarField) == null) return
+        val caption = ReflectUtil.loadClass(host.classLoader,
+            "jp.pxv.android.feature.component.androidview.DetailCaptionAndTagsView") ?: return
+        val captionUpdate = caption.declaredMethods.singleOrNull { it.name == profile.captionMethod &&
+            it.parameterTypes.map { type -> type.name } == profile.captionParameters } ?: return
+        val navigations = navigator.declaredMethods.filter { it.returnType == Intent::class.java &&
+            ((it.name == "a" && it.parameterTypes.map { type -> type.name } == profile.navigatorParameters) ||
+                (it.name == "b" && it.parameterTypes.map { type -> type.name } == listOf("android.content.Context",
+                    "long", "jp.pxv.android.domain.commonentity.BrowsingHistoryScreen"))) }
+        if (navigations.size != 2) return
+        contract = profile
         XposedBridge.hookMethod(selected, object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) = guarded {
                 val activity = param.thisObject as? Activity ?: return@guarded
@@ -105,7 +120,7 @@ internal object DetailFilterController {
             }
         })
         // 该导航器保留原列表对象，能精确关联列表，而不是从相似作品猜测来源。
-        for (method in navigator.declaredMethods.filter { it.returnType == Intent::class.java && it.name in setOf("a", "b") }) {
+        for (method in navigations) {
             XposedBridge.hookMethod(method, object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) = guarded {
                     val intent = param.result as? Intent ?: return@guarded
@@ -140,8 +155,8 @@ internal object DetailFilterController {
                 val root = param.result as? ViewGroup ?: return@guarded
                 val activity = call(param.thisObject, "getActivity") as? Activity ?: return@guarded
                 if (activity.javaClass.name !in details) return@guarded
-                val work = FilterEntityReader.work(ReflectUtil.readField(param.thisObject, "L")) ?: return@guarded
-                val toolbar = ReflectUtil.readField(ReflectUtil.readField(param.thisObject, "I"), "o") as? View
+                val work = FilterEntityReader.work(ReflectUtil.readField(param.thisObject, profile.illustField)) ?: return@guarded
+                val toolbar = ReflectUtil.readField(ReflectUtil.readField(param.thisObject, "I"), profile.toolbarField) as? View
                 pages[root] = Page(WeakReference(activity), work, WeakReference(toolbar))
                 update(root, pages[root]!!)
             }
@@ -153,28 +168,24 @@ internal object DetailFilterController {
             }
         })
         // 详情网络更新后的完整标签、译名与简介可能比初始列表实体更齐全。
-        val caption = ReflectUtil.loadClass(host.classLoader,
-            "jp.pxv.android.feature.component.androidview.DetailCaptionAndTagsView")
-        caption?.declaredMethods?.filter { it.name == "setIllust" && it.parameterCount == 1 }?.forEach { method ->
-            XposedBridge.hookMethod(method, object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) = guarded {
-                    val view = param.thisObject as? View ?: return@guarded
-                    val work = FilterEntityReader.work(param.args.firstOrNull()) ?: return@guarded
-                    var parent = view.parent
-                    while (parent is View) {
-                        val page = pages[parent]
-                        if (parent is ViewGroup && page != null && page.work.id == work.id) {
-                            page.work = work
-                            update(parent, page)
-                            page.activity.get()?.let { activity -> pagers[activity]?.takeIf { it.switching }
-                                ?.let { skipBlocked(activity, it) } }
-                            break
-                        }
-                        parent = parent.parent
+        XposedBridge.hookMethod(captionUpdate, object : XC_MethodHook() {
+            override fun afterHookedMethod(param: MethodHookParam) = guarded {
+                val view = param.thisObject as? View ?: return@guarded
+                val work = FilterEntityReader.work(param.args.firstOrNull()) ?: return@guarded
+                var parent = view.parent
+                while (parent is View) {
+                    val page = pages[parent]
+                    if (parent is ViewGroup && page != null && page.work.id == work.id) {
+                        page.work = work
+                        update(parent, page)
+                        page.activity.get()?.let { activity -> pagers[activity]?.takeIf { it.switching }
+                            ?.let { skipBlocked(activity, it) } }
+                        break
                     }
+                    parent = parent.parent
                 }
-            })
-        }
+            }
+        })
         application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, state: Bundle?) = guarded {
                 if (activity.javaClass.name !in details) return@guarded
@@ -222,7 +233,7 @@ internal object DetailFilterController {
         })
         installed = true
         lastSignature = signature()
-        ModuleLog.i("DetailFilter", "per-page mask and scoped list return hooks installed")
+        ModuleLog.i("DetailFilter", "${host.versionName} per-page mask and scoped list return hooks installed")
     }
 
     fun rulesChanged(force: Boolean = false) {
@@ -346,7 +357,7 @@ internal object DetailFilterController {
         if (state.selected != index) return
         val work = DetailPagerResolver.itemAt(activity, index)?.let { FilterEntityReader.work(it) } ?: return
         if (!blocked(activity, work)) return
-        val pager = ReflectUtil.readField(ReflectUtil.readField(activity, "E"), "i") as? View ?: return
+        val pager = ReflectUtil.readField(ReflectUtil.readField(activity, "E"), contract?.pagerField ?: return) as? View ?: return
         val generation = state.generation
         val id = work.id
         state.queued = true

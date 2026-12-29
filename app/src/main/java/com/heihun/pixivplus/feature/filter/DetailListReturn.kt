@@ -4,13 +4,14 @@ import android.app.Activity
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
+import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.net.DetailFilterPolicy
 import com.heihun.pixivplus.core.net.FilterRules
 import com.heihun.pixivplus.core.util.ReflectUtil
 import java.lang.ref.WeakReference
 
-/** 只适配 6.192.1 的 f83 数据模型：j 为作品，k 为插入作品，i 为渲染项。 */
+/** 两版均为 j 作品、k 插入作品、i 渲染项；重建方法按精确版本隔离。 */
 internal object DetailListReturn {
     class Anchor(
         val recycler: WeakReference<ViewGroup>,
@@ -79,7 +80,9 @@ internal object DetailListReturn {
             val dataField = ReflectUtil.findField(adapter.javaClass, "j") ?: return
             val insertField = ReflectUtil.findField(adapter.javaClass, "k") ?: return
             val renderedField = ReflectUtil.findField(adapter.javaClass, "i") ?: return
-            val rebuild = ReflectUtil.findMethod(adapter.javaClass, "j") ?: return
+            val contract = FilterHostContract.forHost(Host.versionName, Host.versionCode) ?: return
+            if (!contract.isListAdapter(adapter.javaClass)) return
+            val rebuild = ReflectUtil.findMethod(adapter.javaClass, contract.rebuild) ?: return
             val notify = ReflectUtil.findMethod(adapter.javaClass, "notifyDataSetChanged") ?: return
             val oldData = ReflectUtil.readField(adapter, "j") as? List<*> ?: return
             val oldInserted = ReflectUtil.readField(adapter, "k") as? List<*> ?: return
@@ -116,12 +119,7 @@ internal object DetailListReturn {
     }
 
     private fun isHostAdapter(value: Any): Boolean {
-        var type: Class<*>? = value.javaClass
-        while (type != null) {
-            if (type.name == "f83" || type.name == "defpackage.f83") return true
-            type = type.superclass
-        }
-        return false
+        return FilterHostContract.forHost(Host.versionName, Host.versionCode)?.isListAdapter(value.javaClass) == true
     }
     private fun isRecycler(view: View): Boolean {
         var type: Class<*>? = view.javaClass

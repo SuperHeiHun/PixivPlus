@@ -44,7 +44,8 @@ internal object AuthorPreview {
     private val bodies = WeakHashMap<Any, RequestLease>()
 
     fun install(host: Host) {
-        if (installed || host.versionName != "6.192.1") return
+        if (installed) return
+        val contract = FilterHostContract.forHost(host.versionName, host.versionCode) ?: return
         val application = host.application ?: return
         val profile = ReflectUtil.loadClass(host.classLoader, PROFILE) ?: return
         val create = ReflectUtil.findMethod(profile, "onCreate", Bundle::class.java) ?: return
@@ -54,12 +55,16 @@ internal object AuthorPreview {
         val response = call.declaredMethods.firstOrNull {
             it.name == "getResponseWithInterceptorChain\$okhttp" && it.parameterCount == 0
         } ?: return
-        val retrofitCall = ReflectUtil.loadClass(host.classLoader, "bo6") ?: return
-        val createCall = ReflectUtil.findMethod(retrofitCall, "a") ?: return
-        val profileModel = ReflectUtil.findMethod(profile, "m") ?: return
+        val retrofitCall = ReflectUtil.loadClass(host.classLoader, contract.retrofitCall) ?: return
+        val createCall = ReflectUtil.findMethod(retrofitCall, contract.createCall)?.takeIf {
+            it.returnType.name == "okhttp3.Call" } ?: return
+        if (ReflectUtil.findField(retrofitCall, "c")?.type != Array<Any>::class.java) return
+        val profileModel = ReflectUtil.findMethod(profile, contract.profileModel)?.takeIf {
+            it.returnType.name == contract.profileModelClass } ?: return
+        if (ReflectUtil.findField(profile, contract.profileUid)?.type != Long::class.javaPrimitiveType) return
         val works = ReflectUtil.loadClass(host.classLoader, AuthorPreviewPolicy.WORKS_ACTIVITY) ?: return
         val worksCreate = ReflectUtil.findMethod(works, "onCreate", Bundle::class.java) ?: return
-        continuationType = ReflectUtil.loadClass(host.classLoader, "bm1") ?: return
+        continuationType = ReflectUtil.loadClass(host.classLoader, contract.continuation) ?: return
         XposedBridge.hookMethod(profileModel, object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 synchronized(this@AuthorPreview) {
@@ -194,7 +199,7 @@ internal object AuthorPreview {
             override fun onActivityResumed(activity: Activity) = synchronized(this@AuthorPreview) {
                 val state = pages[activity]
                 if (state != null) {
-                    val sameAuthor = if (owner.get() === activity) ReflectUtil.readField(activity, "s") == current?.author
+                    val sameAuthor = if (owner.get() === activity) ReflectUtil.readField(activity, contract.profileUid) == current?.author
                         else AuthorPreviewPolicy.canEnterWorks(current?.session ?: 0, current?.session, current?.author ?: 0,
                             activity.intent.getLongExtra("USER_ID", -1), activity.javaClass.name, workType(activity.intent), true)
                     if (sameAuthor) { state.active = true; foreground = WeakReference(activity) } else clearSession()
@@ -216,7 +221,7 @@ internal object AuthorPreview {
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) { }
         })
         installed = true
-        ModuleLog.i("AuthorPreview", "scoped author profile preview hooks installed")
+        ModuleLog.i("AuthorPreview", "${host.versionName} scoped author profile preview hooks installed")
     }
 
     fun open(activity: Activity, author: Long): Boolean {
