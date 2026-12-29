@@ -55,9 +55,6 @@ class CaptionFixFeature : ConfigurableFeature(
     private val inflight = Collections.newSetFromMap(ConcurrentHashMap<Long, Boolean>())
     private val retryAfter = ConcurrentHashMap<Long, Long>()
 
-    /** 已回填到界面的简介长度（id → 长度），避免相同简介反复触发渲染。 */
-    private val appliedCaptions = ConcurrentHashMap<Long, Int>()
-
     private companion object {
         const val CAPTION_VIEW_CLASS =
             "jp.pxv.android.feature.component.androidview.DetailCaptionAndTagsView"
@@ -93,6 +90,7 @@ class CaptionFixFeature : ConfigurableFeature(
             ModuleLog.w(displayName, "caption view class not found, feature skipped")
             return
         }
+        hookCaptionRender(viewClass, mapping)
 
         var installed = 0
         try {
@@ -107,10 +105,7 @@ class CaptionFixFeature : ConfigurableFeature(
                         if (param.hasThrowable()) return
                         try {
                             val view = param.thisObject as? View ?: return
-                            val translated = param.args.getOrNull(2)?.javaClass?.name ==
-                                "jp.pxv.android.feature.component.translation.TranslationDisplay\$Translated"
-                            translatedViews[view] = translated
-                            if (translated) return
+                            if (translatedViews[view] == true) return
                             onIllustBound(param.thisObject as? View, param.args?.firstOrNull())
                         } catch (t: Throwable) {
                             ModuleLog.w(displayName, "caption fix failed", t)
@@ -128,6 +123,42 @@ class CaptionFixFeature : ConfigurableFeature(
         } else {
             ModuleLog.i(displayName, "${host.versionName} verified caption recovery hooks installed: $installed")
         }
+    }
+
+    /** The host toggles/re-renders without guaranteeing a new work binding. Intercept the exact
+     * native render call so an empty official translation cannot erase an available original. */
+    private fun hookCaptionRender(viewClass: Class<*>, mapping: DetailContentHostContract) {
+        val caption = mapping.profile.caption
+        val params = if (caption.renderHasTranslationFlag)
+            arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!) else arrayOf(String::class.java)
+        val method = ReflectUtil.findMethod(viewClass, caption.render, *params) ?: return
+        XposedBridge.hookMethod(method, object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                val view = param.thisObject as? View ?: return
+                val entity = mapping.captionEntity(view) ?: return
+                if (entity.javaClass.name != caption.illustClass) return
+                val raw = param.args[0] as? String ?: return
+                val translated = caption.renderHasTranslationFlag && param.args.getOrNull(1) == true
+                translatedViews[view] = CaptionRecoveryPolicy.protectsTranslation(translated, raw)
+                if (!enabled) return
+                val id = mapping.workId(entity) ?: return
+                val fallback = CaptionRecoveryPolicy.fallback(raw, EntityReader.caption(entity),
+                    PayloadProcessor.lookupCaption(id) ?: webCaptions[id]) ?: return
+                param.args[0] = fallback
+                // Original text must not be labelled as a translated caption/feedback target.
+                if (caption.renderHasTranslationFlag) param.args[1] = false
+                ModuleLog.i(displayName, "empty native caption fallback id=$id translated=$translated len=${fallback.length}")
+            }
+
+            override fun afterHookedMethod(param: MethodHookParam) {
+                if (param.hasThrowable() || !enabled) return
+                val view = param.thisObject as? View ?: return
+                if (translatedViews[view] == true || !captionTextFromView(view).isNullOrBlank()) return
+                val entity = mapping.captionEntity(view) ?: return
+                if (entity.javaClass.name == caption.illustClass) onIllustBound(view, entity)
+            }
+        })
+        ModuleLog.i(displayName, "${Host.versionName} verified empty-caption render fallback installed")
     }
 
     /** 同步获取简介（后台线程调用，供预取使用）。 */
@@ -305,7 +336,7 @@ class CaptionFixFeature : ConfigurableFeature(
     override fun onConfigChanged(host: Host) {
         enabled = isEnabled(ConfigStoreRegistry.store)
         PayloadProcessor.captionFixEnabled = enabled
-        if (!enabled) PayloadProcessor.captionSink = null
+        PayloadProcessor.captionSink = if (enabled) ({ id, caption -> onCaptionIndexed(id, caption) }) else null
         retryAfter.clear()
         ModuleLog.i(displayName, "插画简介修复已${if (enabled) "开启" else "关闭"}")
     }
@@ -319,8 +350,6 @@ class CaptionFixFeature : ConfigurableFeature(
     private fun onCaptionIndexed(id: Long, caption: String) {
         if (!enabled) return
         if (caption.isBlank()) return
-        val applied = appliedCaptions[id]
-        if (applied != null && applied >= caption.length) return
         applyToCurrentActivity(id, caption, "detail", 0)
     }
 
@@ -343,7 +372,6 @@ class CaptionFixFeature : ConfigurableFeature(
                         scheduleApplyRetry(id, caption, source, attempt)
                         return@runOnUiThread
                     }
-                    var appliedAny = false
                     for (view in views) {
                         val rendered = captionTextFromView(view)
                         if (rendered != null && rendered.length >= caption.length) continue
@@ -352,11 +380,6 @@ class CaptionFixFeature : ConfigurableFeature(
                             "applying caption to view id=$id source=$source len=${caption.length}"
                         )
                         applyCaption(view, id, caption, source, caption.length)
-                        appliedAny = true
-                    }
-                    if (appliedAny) {
-                        appliedCaptions[id] = caption.length
-                        if (appliedCaptions.size > 2000) appliedCaptions.clear()
                     }
                 } catch (t: Throwable) {
                     ModuleLog.w(displayName, "apply indexed caption failed id=$id", t)
@@ -487,7 +510,7 @@ class CaptionFixFeature : ConfigurableFeature(
 
                 val existing = currentEntity?.let { EntityReader.caption(it) }
                 val existingLen = existing?.length ?: 0
-                if (caption.length <= existingLen) return@post
+                if (caption.length <= existingLen && !captionTextFromView(view).isNullOrBlank()) return@post
 
                 if (!render(view, caption)) {
                     ModuleLog.w(displayName, "caption render method not found id=$expectedId")
