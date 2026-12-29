@@ -20,6 +20,9 @@ import com.heihun.pixivplus.core.util.FeatureMenuOrder
 import com.heihun.pixivplus.core.util.MenuHooks
 import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.core.util.WorkPopupHooks
+import com.heihun.pixivplus.core.util.DetailContentHostContract
+import com.heihun.pixivplus.core.util.DetailContentResolver
+import com.heihun.pixivplus.core.util.ForegroundActivityTracker
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.panel.ConfirmDialog
@@ -69,10 +72,19 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
     private var currentActivity: Activity? = null
 
     private val detailDepth = java.util.concurrent.atomic.AtomicInteger(0)
+    private var contract: DetailContentHostContract? = null
 
     override fun onLanguageChanged(host: Host) { refreshMenuItems() }
+    override fun onConfigChanged(host: Host) { refreshMenuItems() }
 
     override fun hook(host: Host) {
+        val mapping = DetailContentHostContract.forHost(host.versionName, host.versionCode) ?: return
+        if (!mapping.verify(host.classLoader)) {
+            ModuleLog.w(displayName, "quick-block content contract unavailable")
+            return
+        }
+        contract = mapping
+        ForegroundActivityTracker.install(host.application)
         WorkPopupHooks.register(host, { W.MUTE_CREATOR() }, { isEnabled(ConfigStoreRegistry.store) }) { activity, entity ->
             val snapshot = com.heihun.pixivplus.core.WorkSnapshot(
                 id = (ReflectUtil.invoke(entity, ReflectUtil.findMethod(entity.javaClass, "getId")) as? Long) ?: 0L,
@@ -91,11 +103,12 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
         for (className in detailActivities) {
             hookActivityLifecycle(host, className)
         }
-        ModuleLog.i(displayName, "detail quick-block menu hooks installed")
+        ModuleLog.i(displayName, "${host.versionName} scoped detail quick-block hooks installed")
     }
 
     private fun hookPageChange(host: Host) {
-        val clazz = listOf("xd0", "defpackage.xd0")
+        val base = contract?.profile?.detailBase ?: return
+        val clazz = listOf(base, "defpackage.$base")
             .asSequence()
             .mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }
             .firstOrNull()
@@ -113,6 +126,7 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
             XposedBridge.hookMethod(method, object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val activity = currentActivity ?: return
+                    if (param.hasThrowable() || param.thisObject !== activity) return
                     val decor = activity.window?.decorView ?: return
                     decor.postDelayed({ refreshMenuItems() }, 200L)
                     decor.postDelayed({ refreshMenuItems() }, 700L)
@@ -162,8 +176,7 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
         val activity = currentActivity
         if (activity != null) {
             try {
-                val entity = DetailPagerResolver.currentItem(activity)
-                if (entity != null) {
+                val entity = DetailContentResolver.currentEntity(activity) ?: return null
                     val idMethod = ReflectUtil.findMethod(entity.javaClass, "getId")
                     val id = ReflectUtil.invoke(entity, idMethod) as? Long
                     if (id != null) {
@@ -172,16 +185,14 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
                             displayName,
                             "resolve from pager id=$id tags=${tags.size} title=${EntityReader.title(entity)}"
                         )
-                        capture(entity, id, "ILLUST")
+                        capture(entity, id, if (activity.javaClass.name.endsWith("NovelTextActivity")) "NOVEL" else "ILLUST")
                     }
-                } else {
-                    ModuleLog.d(displayName, "resolve from pager failed, fallback to context")
-                }
             } catch (t: Throwable) {
                 ModuleLog.w(displayName, "resolve current work failed", t)
             }
         }
-        return WorkContext.current
+        val id = activity?.let(DetailContentResolver::target)?.id ?: return null
+        return WorkContext.current?.takeIf { it.id == id }
     }
 
     private fun refreshMenuItems() {
@@ -237,6 +248,8 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
             XposedBridge.hookMethod(method, object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     val item = param.args?.firstOrNull() as? MenuItem ?: return
+                    val activity = currentActivity ?: return
+                    if (!ForegroundActivityTracker.isResumed(activity) || !isEnabled(ConfigStoreRegistry.store)) return
                     if (item.itemId == ID_BLOCK_BY_TAG || item.itemId == ID_BLOCK_AUTHOR || item.itemId == ID_BLOCK_TITLE) {
                         val snapshot = resolveSnapshot()
                         ModuleLog.i(
@@ -345,7 +358,7 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
                 }
                 return
             }
-            val entity = ReflectUtil.readField(holder, "f")
+            val entity = contract?.captionEntity(holder)
             if (entity == null) {
                 if (!viewCaptureReported) {
                     viewCaptureReported = true
@@ -355,8 +368,8 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
             }
             val idMethod = ReflectUtil.findMethod(entity.javaClass, "getId") ?: return
             val id = ReflectUtil.invoke(entity, idMethod) as? Long ?: return
-            if (!DetailPagerResolver.isCurrentWork(activity, id)) return
-            capture(entity, id, "ILLUST")
+            if (DetailContentResolver.target(activity)?.id != id) return
+            capture(entity, id, if (activity.javaClass.name.endsWith("NovelTextActivity")) "NOVEL" else "ILLUST")
         } catch (_: Throwable) {
         }
     }
@@ -422,6 +435,8 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
         var changed = MenuHooks.ensureItem(menu, ID_BLOCK_BY_TAG, FeatureMenuOrder.BLOCK_TAG, W.MUTE_BY_TAG())
         changed = MenuHooks.ensureItem(menu, ID_BLOCK_AUTHOR, FeatureMenuOrder.BLOCK_AUTHOR, W.MUTE_CURRENT_CREATOR()) || changed
         changed = MenuHooks.ensureItem(menu, ID_BLOCK_TITLE, FeatureMenuOrder.BLOCK_TITLE, W.MUTE_TITLE()) || changed
+        for (id in listOf(ID_BLOCK_BY_TAG, ID_BLOCK_AUTHOR, ID_BLOCK_TITLE))
+            menu.findItem(id)?.isVisible = isEnabled(ConfigStoreRegistry.store)
         if (changed) {
             val marker = toolbar?.let { "@${Integer.toHexString(System.identityHashCode(it))}" }.orEmpty()
             ModuleLog.i(displayName, "quick-block menu items added$marker (total=${menu.size()})")
@@ -437,12 +452,15 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
             ModuleLog.w(displayName, "no activity for dialog")
             return
         }
+        val target = DetailContentResolver.target(activity) ?: return
+        if (!isEnabled(ConfigStoreRegistry.store) || !DetailContentResolver.isCurrent(activity, target)) return
         if (tags.isEmpty()) {
             toast(activity, W.NO_TAGS())
             return
         }
         try {
             TagSelectDialog.show(activity, tags) { selected ->
+                if (!isEnabled(ConfigStoreRegistry.store) || !DetailContentResolver.isCurrent(activity, target)) return@show
                 if (selected.isEmpty()) {
                     toast(activity, W.NO_SELECTED_TAGS())
                     return@show
@@ -467,6 +485,12 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
     ) {
         val activity = targetActivity ?: return
         if (!isEnabled(ConfigStoreRegistry.store)) return
+        val detailTarget = if (sourceEntity == null) DetailContentResolver.target(activity) else null
+        fun valid(): Boolean = isEnabled(ConfigStoreRegistry.store) && !activity.isFinishing && !activity.isDestroyed &&
+            ForegroundActivityTracker.isResumed(activity) && (if (sourceEntity != null)
+                contract?.workId(sourceEntity) == snapshot?.id && snapshot?.id != null
+            else detailTarget != null && detailTarget.id == snapshot?.id && DetailContentResolver.isCurrent(activity, detailTarget))
+        if (!valid()) return
         val authorId = snapshot?.authorId?.takeIf { it > 0L }
         val fallbackName = snapshot?.authorName?.takeIf { it.isNotEmpty() }
             ?: snapshot?.authorAccount?.takeIf { it.isNotEmpty() }
@@ -487,6 +511,7 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
             W.MUTE_NAME_NOTE(fallbackName)
         }
         ConfirmDialog.show(activity, W.MUTE_CURRENT_CREATOR(), message, W.MUTE()) {
+            if (!valid()) return@show
             if (authorId != null) {
                 val info = snapshot?.let { com.heihun.pixivplus.core.net.PayloadProcessor.lookupWork(it.id) }
                 com.heihun.pixivplus.core.db.AuthorProfiles.remember(
@@ -506,6 +531,8 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
 
     private fun blockTitle() {
         val activity = currentActivity ?: return
+        val target = DetailContentResolver.target(activity) ?: return
+        if (!isEnabled(ConfigStoreRegistry.store) || !DetailContentResolver.isCurrent(activity, target)) return
         val title = resolveSnapshot()?.title?.takeIf { it.isNotEmpty() }
         if (title.isNullOrEmpty()) {
             toast(activity, W.NO_TITLE())
@@ -522,7 +549,9 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
             W.MUTE_TITLE_NOTE(title),
             W.MUTE()
         ) {
-            ConfigStoreRegistry.store.put(ConfigKeys.FILTER_KEYWORDS, RuleAppender.append(current, listOf(title)))
+            if (!isEnabled(ConfigStoreRegistry.store) || !DetailContentResolver.isCurrent(activity, target)) return@show
+            val latest = ConfigStoreRegistry.store.get(ConfigKeys.FILTER_KEYWORDS)
+            ConfigStoreRegistry.store.put(ConfigKeys.FILTER_KEYWORDS, RuleAppender.append(latest, listOf(title)))
             toast(activity, W.MUTED_TITLE(title))
             ModuleLog.i(displayName, "block-by-title appended title=$title")
         }

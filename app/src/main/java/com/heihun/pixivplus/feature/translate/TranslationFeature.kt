@@ -32,6 +32,11 @@ import com.heihun.pixivplus.core.util.FeatureMenuOrder
 import com.heihun.pixivplus.core.util.DetailPagerResolver
 import com.heihun.pixivplus.core.util.MenuHooks
 import com.heihun.pixivplus.core.util.ReflectUtil
+import com.heihun.pixivplus.core.util.DetailContentHostContract
+import com.heihun.pixivplus.core.util.DetailContentResolver
+import com.heihun.pixivplus.core.util.DetailContentTarget
+import com.heihun.pixivplus.core.util.ForegroundActivityTracker
+import com.heihun.pixivplus.feature.novelsave.NovelSaveHostContract
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.UiKit
@@ -96,12 +101,23 @@ class TranslationFeature : ConfigurableFeature(
     private val hookedMethods = Collections.newSetFromMap(ConcurrentHashMap<Method, Boolean>())
 
     private val translating = AtomicBoolean(false)
+    private var contract: DetailContentHostContract? = null
+    private var novelContract: NovelSaveHostContract? = null
 
     private val executor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "plp-translate").apply { isDaemon = true }
     }
 
     override fun hook(host: Host) {
+        val mapping = DetailContentHostContract.forHost(host.versionName, host.versionCode) ?: return
+        val reader = NovelSaveHostContract.forHost(host.versionName, host.versionCode) ?: return
+        if (!mapping.verify(host.classLoader) || !reader.verify(host.classLoader)) {
+            ModuleLog.w(displayName, "translation content contract unavailable")
+            return
+        }
+        contract = mapping
+        novelContract = reader
+        ForegroundActivityTracker.install(host.application)
         runCatching { hold.install(host) }.onFailure { ModuleLog.w(displayName, "preview gesture unavailable", it) }
         MenuHooks.installClickHook(host, hookedMethods, displayName) { item ->
             when (item.itemId) {
@@ -131,7 +147,7 @@ class TranslationFeature : ConfigurableFeature(
         for (className in DETAIL_ACTIVITIES) {
             hookActivityLifecycle(host, className)
         }
-        ModuleLog.i(displayName, "translation hooks installed (enabled=${isEnabled(ConfigStoreRegistry.store)})")
+        ModuleLog.i(displayName, "${host.versionName} scoped caption/novel translation hooks installed")
     }
 
     // ------------------------------------------------------------------
@@ -158,15 +174,20 @@ class TranslationFeature : ConfigurableFeature(
                             menu.removeItem(ImageTranslation.TOOLS)
                         }
                     }
-                } else if (isEnabled(ConfigStoreRegistry.store)) {
+                } else {
+                    val enabled = isEnabled(ConfigStoreRegistry.store)
                     val novel = activity.javaClass.name == NOVEL_TEXT_ACTIVITY
-                    for (toolbar in MenuHooks.findToolbars(activity.window?.decorView ?: return)) {
+                    val toolbars = if (novel) listOfNotNull(novelContract?.toolbar(activity) as? View)
+                        else MenuHooks.findToolbars(activity.window?.decorView ?: return)
+                    for (toolbar in toolbars) {
                         val menu = MenuHooks.readMenu(toolbar) ?: continue
                         var changed = MenuHooks.ensureItem(menu, ID_TRANSLATE_CAPTION, FeatureMenuOrder.TRANSLATE_CAPTION, W.TRANSLATE_CAPTION())
                         if (novel) {
                             changed = MenuHooks.ensureItem(menu, ID_TRANSLATE_NOVEL, FeatureMenuOrder.TRANSLATE_NOVEL, W.TRANSLATE_NOVEL()) || changed
                             changed = MenuHooks.ensureItem(menu, ID_RESTORE_NOVEL, FeatureMenuOrder.RESTORE_NOVEL, W.SHOW_ORIGINAL()) || changed
                         }
+                        for (id in listOf(ID_TRANSLATE_CAPTION, ID_TRANSLATE_NOVEL, ID_RESTORE_NOVEL))
+                            menu.findItem(id)?.isVisible = enabled
                         if (changed) {
                             ModuleLog.i(displayName, "translate menu added (total=${menu.size()})")
                         }
@@ -217,6 +238,8 @@ class TranslationFeature : ConfigurableFeature(
     private fun translateCaption(activity: Activity?) {
         if (activity == null) return
         if (!isEnabled(ConfigStoreRegistry.store)) return
+        val target = DetailContentResolver.target(activity) ?: return
+        if (!DetailContentResolver.isCurrent(activity, target)) return
         val caption = currentCaption(activity)
         if (caption.isNullOrBlank()) {
             toast(activity, W.CAPTION_NOT_READY())
@@ -239,6 +262,11 @@ class TranslationFeature : ConfigurableFeature(
                 Translator.Result(null, if (t is TaskCancelledException) C.CANCELLED() else t.message ?: C.UNKNOWN_ERROR())
             }
             runOnUi(activity) {
+                if (!holder.dialog.isShowing || !isEnabled(ConfigStoreRegistry.store) ||
+                    !DetailContentResolver.isCurrent(activity, target)) {
+                    holder.dialog.dismiss()
+                    return@runOnUi
+                }
                 try {
                     holder.body.text = if (result.text != null) {
                         W.CAPTION_RESULT(caption, result.text)
@@ -266,16 +294,15 @@ class TranslationFeature : ConfigurableFeature(
      */
     private fun currentCaption(activity: Activity): String? {
         return try {
-            val pagerEntity = DetailPagerResolver.currentItem(activity)
+            val pagerEntity = DetailContentResolver.currentEntity(activity)
             if (pagerEntity != null) {
                 EntityReader.caption(pagerEntity)?.let { raw ->
                     stripHtml(raw).trim().ifEmpty { null }?.let { return it }
                 }
             }
-            val currentId = WorkContext.current?.id ?: DetailPagerResolver.currentIllustId(activity)
+            val currentId = contract?.workId(pagerEntity) ?: return null
             for (view in findCaptionViews(activity.window?.decorView)) {
-                val entityId = ReflectUtil.readField(view, "f")?.let { entity -> idOf(entity) }
-                if (currentId != null && entityId != null && entityId != currentId) continue
+                if (!view.isAttachedToWindow || !view.isShown || contract?.matches(view, currentId) != true) continue
                 val rendered = captionTextFromView(view) ?: continue
                 stripHtml(rendered).trim().ifEmpty { null }?.let { return it }
             }
@@ -309,8 +336,7 @@ class TranslationFeature : ConfigurableFeature(
                     if (text.isNotBlank()) return text
                 }
             }
-            val holder = ReflectUtil.readField(view, "e") ?: return null
-            val textView = ReflectUtil.readField(holder, "e") as? TextView ?: return null
+            val textView = contract?.captionText(view) as? TextView ?: return null
             textView.text?.toString()?.takeIf { it.isNotBlank() }
         } catch (_: Throwable) {
             null
@@ -419,11 +445,13 @@ class TranslationFeature : ConfigurableFeature(
     private fun translateNovel(activity: Activity?) {
         if (activity == null) return
         if (!isEnabled(ConfigStoreRegistry.store)) return
+        val target = DetailContentResolver.target(activity) ?: return
+        if (!DetailContentResolver.isCurrent(activity, target) || activity.javaClass.name != NOVEL_TEXT_ACTIVITY) return
         if (!translating.compareAndSet(false, true)) {
             toast(activity, W.TRANSLATION_BUSY())
             return
         }
-        val webView = findWebView(activity.window?.decorView)
+        val webView = novelWebView(activity)
         if (webView == null) {
             translating.set(false)
             toast(activity, W.NOVEL_CONTENT_MISSING())
@@ -432,6 +460,10 @@ class TranslationFeature : ConfigurableFeature(
         toast(activity, W.READ_NOVEL())
         try {
             webView.evaluateJavascript(NovelExtractor.EXTRACT_SCRIPT) { raw ->
+                if (!isCurrentNovel(activity, target, webView)) {
+                    translating.set(false)
+                    return@evaluateJavascript
+                }
                 val blocks = try {
                     val decoded = JSONTokener(raw ?: "null").nextValue()
                     val tokens = when (decoded) {
@@ -453,7 +485,7 @@ class TranslationFeature : ConfigurableFeature(
                     toast(activity, W.NOVEL_WAIT_FOR_LOAD())
                     return@evaluateJavascript
                 }
-                startNovelTranslation(activity, webView, blocks)
+                startNovelTranslation(activity, webView, blocks, target)
             }
         } catch (t: Throwable) {
             translating.set(false)
@@ -467,7 +499,7 @@ class TranslationFeature : ConfigurableFeature(
      * 空行 / 插图 / 分页 / 章节标题不参与翻译、位置原样保留，
      * 连续文本行合并为组翻译后逐行回填；渲染为 HTML 走覆盖层显示。
      */
-    private fun startNovelTranslation(activity: Activity, webView: WebView, blocks: List<NovelBlock>) {
+    private fun startNovelTranslation(activity: Activity, webView: WebView, blocks: List<NovelBlock>, target: DetailContentTarget) {
         val task = TaskManager.begin(TaskKind.TRANSLATE, W.NOVEL_TRANSLATION(WorkContext.current?.title.orEmpty()))
         val progressDialog = UiKit.dialog(activity)
         val progressRoot = UiKit.dialogSurface(activity)
@@ -499,7 +531,7 @@ class TranslationFeature : ConfigurableFeature(
         })
         progressRoot.addView(actions)
         fun showFailure(message: String) {
-            if (activity.isFinishing || activity.isDestroyed) return
+            if (!isCurrentNovel(activity, target, webView)) return
             status.text = message
             status.setTextIsSelectable(true)
             status.setTextColor(UiKit.colors(activity).error)
@@ -522,7 +554,7 @@ class TranslationFeature : ConfigurableFeature(
                         val message = W.TRANSLATING_NOVEL_PROGRESS(done, total)
                         TaskExecution.progress(message, done, total)
                         runOnUi(activity) {
-                            if (progressDialog.isShowing && !activity.isDestroyed) {
+                            if (progressDialog.isShowing && isCurrentNovel(activity, target, webView)) {
                                 status.text = message
                                 progress.isIndeterminate = total <= 0
                                 progress.max = total.coerceAtLeast(1)
@@ -547,9 +579,16 @@ class TranslationFeature : ConfigurableFeature(
             }
             runOnUi(activity) {
                 translating.set(false)
-                if (task.token.isCancelled || activity.isFinishing || activity.isDestroyed || !webView.isAttachedToWindow) return@runOnUi
+                if (task.token.isCancelled || !isCurrentNovel(activity, target, webView)) {
+                    progressDialog.dismiss()
+                    return@runOnUi
+                }
                 try {
                     webView.evaluateJavascript(NovelExtractor.applyTranslationScript(html)) { value ->
+                        if (!isCurrentNovel(activity, target, webView)) {
+                            progressDialog.dismiss()
+                            return@evaluateJavascript
+                        }
                         if (value?.trim('"') == "true") {
                             if (progressDialog.isShowing) progressDialog.dismiss()
                             toast(activity, W.TRANSLATION_SHOWN())
@@ -567,13 +606,16 @@ class TranslationFeature : ConfigurableFeature(
 
     private fun restoreNovel(activity: Activity?) {
         if (activity == null) return
-        val webView = findWebView(activity.window?.decorView)
+        val target = DetailContentResolver.target(activity) ?: return
+        if (!DetailContentResolver.isCurrent(activity, target)) return
+        val webView = novelWebView(activity)
         if (webView == null) {
             toast(activity, W.NOVEL_CONTENT_MISSING())
             return
         }
         try {
             webView.evaluateJavascript(NovelExtractor.RESTORE_SCRIPT) { value ->
+                if (!isCurrentNovel(activity, target, webView)) return@evaluateJavascript
                 if (value?.trim('"') == "true") {
                     toast(activity, W.ORIGINAL_SHOWN())
                 } else {
@@ -585,16 +627,14 @@ class TranslationFeature : ConfigurableFeature(
         }
     }
 
-    private fun findWebView(root: View?): WebView? {
-        if (root == null) return null
-        if (root is WebView) return root
-        if (root is ViewGroup) {
-            for (index in 0 until root.childCount) {
-                findWebView(root.getChildAt(index))?.let { return it }
-            }
+    private fun novelWebView(activity: Activity): WebView? =
+        (novelContract?.content(activity) as? WebView)?.takeIf {
+            activity.javaClass.name == NOVEL_TEXT_ACTIVITY && it.isAttachedToWindow && it.isShown
         }
-        return null
-    }
+
+    private fun isCurrentNovel(activity: Activity, target: DetailContentTarget, webView: WebView): Boolean =
+        isEnabled(ConfigStoreRegistry.store) && DetailContentResolver.isCurrent(activity, target) &&
+            novelWebView(activity) === webView
 
     // ------------------------------------------------------------------
     // 工具

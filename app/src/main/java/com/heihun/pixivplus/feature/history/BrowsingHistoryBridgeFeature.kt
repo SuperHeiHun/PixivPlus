@@ -32,21 +32,24 @@ class BrowsingHistoryBridgeFeature : ConfigurableFeature(
     }
 
     override fun hook(host: Host) {
-        val installed = hookInterceptor(host, BRIDGE_INTERCEPTOR)
-        if (!installed) {
-            hookInterceptor(host, SERVER_INTERCEPTOR)
+        if (!HistoryBridgeHostContract.supports(host.versionName, host.versionCode)) return
+        if (!HistoryBridgeHostContract.verify(host.classLoader)) {
+            ModuleLog.w(displayName, "history response contract unavailable")
+            return
         }
-        ModuleLog.i(displayName, "browsing history bridge ready (enabled=${bridgeEnabled()})")
+        val installed = hookInterceptor(host, BRIDGE_INTERCEPTOR)
+        if (installed) ModuleLog.i(displayName, "${host.versionName} verified non-consuming history bridge installed")
     }
 
     private fun hookInterceptor(host: Host, className: String): Boolean {
         val clazz = ReflectUtil.loadClass(host.classLoader, className) ?: return false
-        val method = ReflectUtil.findMethods(clazz, "intercept")
-            .firstOrNull { it.parameterCount == 1 } ?: return false
+        val chain = ReflectUtil.loadClass(host.classLoader, "okhttp3.Interceptor\$Chain") ?: return false
+        val method = ReflectUtil.findMethod(clazz, "intercept", chain) ?: return false
         if (!hookedMethods.add(method)) return true
         return try {
             XposedBridge.hookMethod(method, object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
+                    if (param.hasThrowable()) return
                     val response = param.result ?: return
                     try {
                         inject(host, param, response)
@@ -66,14 +69,17 @@ class BrowsingHistoryBridgeFeature : ConfigurableFeature(
     private fun inject(host: Host, param: XC_MethodHook.MethodHookParam, response: Any) {
         if (!bridgeEnabled()) return
         val url = requestUrl(param.args?.firstOrNull()) ?: return
+        val kind = HistoryBridgeHostContract.kind(url) ?: return
+        val code = ReflectUtil.invoke(response, ReflectUtil.findMethod(response.javaClass, "code")) as? Int ?: return
+        if (code !in 200..299) return
         val listKey: String
         val types: List<String>
         when {
-            url.contains(PATH_ILLUSTS) -> {
+            kind == "illusts" -> {
                 listKey = HistoryPayloadBuilder.KEY_ILLUSTS
                 types = listOf("ILLUST", "MANGA")
             }
-            url.contains(PATH_NOVELS) -> {
+            kind == "novels" -> {
                 listKey = HistoryPayloadBuilder.KEY_NOVELS
                 types = listOf("NOVEL")
             }
@@ -87,7 +93,13 @@ class BrowsingHistoryBridgeFeature : ConfigurableFeature(
         if (rows.isEmpty()) return
         val total = dao.countTypes(types)
         val body = ReflectUtil.invoke(response, ReflectUtil.findMethod(response.javaClass, "body")) ?: return
-        val text = ReflectUtil.invoke(body, ReflectUtil.findMethod(body.javaClass, "string")) as? String ?: return
+        // Peek leaves the original source readable even when merge/rebuild fails. Request one extra
+        // byte to distinguish a complete bounded body from a truncated JSON prefix.
+        val peek = ReflectUtil.invoke(response, ReflectUtil.findMethod(response.javaClass, "peekBody",
+            Long::class.javaPrimitiveType!!), HistoryBridgeHostContract.MAX_BODY_BYTES + 1) ?: return
+        val bytes = ReflectUtil.invoke(peek, ReflectUtil.findMethod(peek.javaClass, "bytes")) as? ByteArray ?: return
+        if (bytes.size > HistoryBridgeHostContract.MAX_BODY_BYTES) return
+        val text = bytes.toString(Charsets.UTF_8)
         val serverNext = serverNextUrl(text)
         val nextUrl = if (offset + limit < total) {
             // 以服务端 next_url 为基底，保留其游标 / offset，只附加本地分页参数。
@@ -104,9 +116,11 @@ class BrowsingHistoryBridgeFeature : ConfigurableFeature(
             rows,
             profiles,
             nextUrl
-        ) ?: text
+        ) ?: return
+        if (content == text || !bridgeEnabled()) return
         val rebuilt = rebuildResponse(host, response, body, content) ?: return
         param.result = rebuilt
+        ReflectUtil.invoke(body, ReflectUtil.findMethod(body.javaClass, "close"))
         if (content != text) {
             ModuleLog.i(
                 displayName,
@@ -120,6 +134,8 @@ class BrowsingHistoryBridgeFeature : ConfigurableFeature(
     private fun requestUrl(chain: Any?): String? {
         if (chain == null) return null
         val request = ReflectUtil.invoke(chain, ReflectUtil.findMethod(chain.javaClass, "request")) ?: return null
+        val method = ReflectUtil.invoke(request, ReflectUtil.findMethod(request.javaClass, "method")) as? String ?: return null
+        if (method != "GET") return null
         val url = ReflectUtil.invoke(request, ReflectUtil.findMethod(request.javaClass, "url")) ?: return null
         val text = url.toString()
         return text.takeIf { it.isNotBlank() }
@@ -155,6 +171,9 @@ class BrowsingHistoryBridgeFeature : ConfigurableFeature(
         val bodySetter = ReflectUtil.findMethod(builder.javaClass, "body", bodyClass) ?: return null
         try {
             bodySetter.invoke(builder, newBody)
+            val remove = ReflectUtil.findMethod(builder.javaClass, "removeHeader", String::class.java) ?: return null
+            remove.invoke(builder, "Content-Length")
+            remove.invoke(builder, "Content-Encoding")
         } catch (t: Throwable) {
             ModuleLog.w(displayName, "replace response body failed", t)
             return null

@@ -17,6 +17,7 @@ import com.heihun.pixivplus.core.net.ProxySettings
 import com.heihun.pixivplus.core.util.DetailActivityTracker
 import com.heihun.pixivplus.core.util.EntityReader
 import com.heihun.pixivplus.core.util.ReflectUtil
+import com.heihun.pixivplus.core.util.DetailContentHostContract
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.CaptionLinkifier
@@ -43,6 +44,8 @@ class CaptionFixFeature : ConfigurableFeature(
 
     @Volatile
     private var enabled = true
+    private var contract: DetailContentHostContract? = null
+    private val translatedViews = java.util.WeakHashMap<View, Boolean>()
 
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "plp-caption").apply { isDaemon = true }
@@ -71,6 +74,12 @@ class CaptionFixFeature : ConfigurableFeature(
     }
 
     override fun hook(host: Host) {
+        val mapping = DetailContentHostContract.forHost(host.versionName, host.versionCode) ?: return
+        if (!mapping.verify(host.classLoader)) {
+            ModuleLog.w(displayName, "caption recovery contract unavailable")
+            return
+        }
+        contract = mapping
         enabled = isEnabled(ConfigStoreRegistry.store)
         PayloadProcessor.captionFixEnabled = enabled
         PayloadProcessor.captionSink = { id, caption -> onCaptionIndexed(id, caption) }
@@ -79,7 +88,7 @@ class CaptionFixFeature : ConfigurableFeature(
         hookDetailActivityIntents(host)
 
         val viewClass = ReflectUtil.loadClass(host.classLoader, CAPTION_VIEW_CLASS)
-        val illustClass = ReflectUtil.loadClass(host.classLoader, PIXIV_ILLUST_CLASS)
+        val illustClass = ReflectUtil.loadClass(host.classLoader, mapping.profile.caption.illustClass)
         if (viewClass == null || illustClass == null) {
             ModuleLog.w(displayName, "caption view class not found, feature skipped")
             return
@@ -88,12 +97,20 @@ class CaptionFixFeature : ConfigurableFeature(
         var installed = 0
         try {
             for (method in viewClass.declaredMethods) {
-                if (method.name != "setIllust" || method.parameterCount != 1) continue
-                if (!illustClass.isAssignableFrom(method.parameterTypes[0])) continue
+                val binding = mapping.profile.workBindings.firstOrNull { it.owner == viewClass.name && it.workType == "ILLUST" }
+                if (binding != null) {
+                    if (method.name != binding.method || method.parameterTypes.map { it.name } != binding.parameters) continue
+                } else if (method.name != "setIllust" || method.parameterTypes.toList() != listOf(illustClass)) continue
                 method.isAccessible = true
                 XposedBridge.hookMethod(method, object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
+                        if (param.hasThrowable()) return
                         try {
+                            val view = param.thisObject as? View ?: return
+                            val translated = param.args.getOrNull(2)?.javaClass?.name ==
+                                "jp.pxv.android.feature.component.translation.TranslationDisplay\$Translated"
+                            translatedViews[view] = translated
+                            if (translated) return
                             onIllustBound(param.thisObject as? View, param.args?.firstOrNull())
                         } catch (t: Throwable) {
                             ModuleLog.w(displayName, "caption fix failed", t)
@@ -109,7 +126,7 @@ class CaptionFixFeature : ConfigurableFeature(
         if (installed == 0) {
             ModuleLog.w(displayName, "setIllust hook not installed")
         } else {
-            ModuleLog.i(displayName, "illust caption hooks installed: $installed (enabled=$enabled)")
+            ModuleLog.i(displayName, "${host.versionName} verified caption recovery hooks installed: $installed")
         }
     }
 
@@ -179,6 +196,7 @@ class CaptionFixFeature : ConfigurableFeature(
 
     /** 异步预取：去重后立即返回，结果写入缓存并回填当前详情页。 */
     private fun kickPrefetch(id: Long) {
+        if (!enabled) return
         if (id <= 0L) return
         if (!webCaptions[id].isNullOrEmpty()) return
         if (!PayloadProcessor.lookupCaption(id).isNullOrEmpty()) return
@@ -357,8 +375,7 @@ class CaptionFixFeature : ConfigurableFeature(
 
     private fun findCurrentCaptionViews(activity: Activity, id: Long): List<View> {
         return findCaptionViews(activity.window?.decorView).filter { view ->
-            val entity = ReflectUtil.readField(view, "f") ?: return@filter false
-            (readId(entity) ?: -1L) == id
+            contract?.matches(view, id) == true && view.isAttachedToWindow && translatedViews[view] != true
         }
     }
 
@@ -394,8 +411,7 @@ class CaptionFixFeature : ConfigurableFeature(
                     if (text.isNotBlank()) return text
                 }
             }
-            val holder = ReflectUtil.readField(view, "e") ?: return null
-            val textView = ReflectUtil.readField(holder, "e") as? TextView ?: return null
+            val textView = contract?.captionText(view) as? TextView ?: return null
             textView.text?.toString()?.takeIf { it.isNotBlank() }
         } catch (_: Throwable) {
             null
@@ -464,7 +480,8 @@ class CaptionFixFeature : ConfigurableFeature(
     ) {
         view.post {
             try {
-                val currentEntity = ReflectUtil.readField(view, "f")
+                if (!enabled || !view.isAttachedToWindow || translatedViews[view] == true) return@post
+                val currentEntity = contract?.captionEntity(view)
                 val currentId = currentEntity?.let { readId(it) } ?: 0L
                 if (currentId != expectedId) return@post
 
@@ -493,9 +510,13 @@ class CaptionFixFeature : ConfigurableFeature(
         val linksEnabled = ConfigStoreRegistry.store.get(ConfigKeys.CAPTION_LINKS_ENABLED)
         // 原始 HTML 保留 href 与格式；宿主只删除外链 URLSpan，并不删除显示文字。
         val safe = caption
-        val method = ReflectUtil.findMethod(view.javaClass, "c", String::class.java)
+        val mapping = contract?.profile?.caption ?: return false
+        val parameters = if (mapping.renderHasTranslationFlag)
+            arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!) else arrayOf(String::class.java)
+        val method = ReflectUtil.findMethod(view.javaClass, mapping.render, *parameters)
         if (method != null) {
-            ReflectUtil.invoke(view, method, safe)
+            method.isAccessible = true
+            if (mapping.renderHasTranslationFlag) method.invoke(view, safe, false) else method.invoke(view, safe)
             return true
         }
         val captionTextView = findCaptionTextView(view) ?: return false
@@ -511,8 +532,7 @@ class CaptionFixFeature : ConfigurableFeature(
             val found = view.findViewById<TextView>(id)
             if (found != null) return found
         }
-        val holder = ReflectUtil.readField(view, "e") ?: return null
-        return ReflectUtil.readField(holder, "e") as? TextView
+        return contract?.captionText(view) as? TextView
     }
 
     private fun readId(entity: Any): Long? {
