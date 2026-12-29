@@ -41,15 +41,9 @@ internal object PaddleDetector {
     }
 
     fun detect(root: File, src: Bitmap, dual: Boolean = false): List<Box> {
-        check(pack.verify(root))
-        val env = OrtEnvironment.getEnvironment()
-        return OrtSession.SessionOptions().use { opts ->
-            opts.setIntraOpNumThreads(2)
-            opts.setInterOpNumThreads(1)
-            env.createSession(graph.file(root).absolutePath, opts).use { session ->
+        return OnnxSessions.use(graph.file(root), { pack.verify(root) }) { env, session ->
                 val primary = pass(src, env, session, 960)
                 if (!dual) primary else merge(primary, pass(src, env, session, 1280))
-            }
         }
     }
 

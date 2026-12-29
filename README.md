@@ -39,7 +39,7 @@ Telegram 频道：<https://t.me/HeiHun_Sub>
 | 翻译提醒 | 在“图片翻译（Beta）”中分别控制翻译进度和失败弹窗，默认开启。收起进度弹窗会继续处理，单页翻译失败可重试。后台预译不弹窗。 |
 | 多模态识别与翻译 | 选择视觉辅助（翻译已有文字框）、独立识别（无需本机模型）或联合识别（基于本机 OCR 纠错、补框）。可共用 OpenAI 兼容翻译配置，或单独填写 HTTPS Base URL、模型和密钥。需支持 Chat Completions 图片输入与 JSON 输出。选择后确认上传授权，切换模式需重新授权。独立和联合模式由视觉模型直接翻译，与自建识别互斥。整页图片、上下文和已有 OCR 结果会发往所选接口，预译和批量操作也可能产生费用。 |
 | 离线识别 | 在图片翻译设置或传统全屏长按菜单选择日文高精度版（27.33 MiB）、快速版（5.25 MiB）、漫画 NAR（29.99 MiB），也可搭配任一日文模型用 NAR 补读。三套可共存，分别手动下载和删除。已授权的自建识别服务优先。默认仅发送文字给翻译服务。 |
-| 本机文字检测 | 在“离线模型管理”手动下载 [PP-OCRv5 mobile det](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx)（4.60 MiB，Apache-2.0），再打开“启用本机文字检测”。配合任一本机识别模式寻找横竖排文字，可用于联合识别。该模型只定位文字，不能单独识字。所有模型含替换暂存约 134.36 MiB。 |
+| 本机文字检测 | 在“离线模型管理”分别手动下载 [PP-OCRv5 mobile det](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx)（4.60 MiB，Apache-2.0）或 [D · manga-text-detector-v0](https://huggingface.co/lordtrilink/manga-text-detector-v0)（36.42 MiB，FP32，权重 CC BY-NC-SA 4.0，仅限非商业用途），再在“本机文字检测”中选择。模型只定位文字，不能单独识字。D 推荐配独立 NAR，保留 D 框并按短边留白 10% 识字；其他模式沿用原识别与分组。没有接入 CRAFT 或 Small。现有各模型全部保留加单文件替换暂存约 140.02 MiB；包含中断暂存的实际占用限 200 MiB，不足时提示手动删除，不自动清理已有模型。 |
 | 气泡与拟声词 | 本机尝试合并同一气泡内的多列对白，并补读高饱和度彩色假名。普通对白优先局部擦字，复杂背景使用圆角译文框。识别为独立拟声词时，在原字下沿或右侧显示小译文框。倾斜、连笔或与背景同色的字仍可能漏识别。 |
 | 图片翻译失败排查 | 在“翻译提醒”中开启失败弹窗。翻译或保存失败时可查看页码、步骤和诊断信息，点击“复制错误详情”或长按选择文字。复制内容不含接口原文、密钥或图片。单页翻译可直接重试。 |
 | 漫画 NAR | 参考 [TranslateOffline-ja](https://github.com/chentaot1/TranslateOffline-ja) 的快速 NAR 方案，使用 [muscgab/manga-ocr-nar-small-distil](https://huggingface.co/muscgab/manga-ocr-nar-small-distil)（权重 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，仅限非商业用途）。独立模式按字形定位横竖排文字，可能漏掉短句和浅色字。 |

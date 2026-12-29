@@ -25,8 +25,10 @@ internal object JapaneseModels {
     const val BEST = "tessdata_best:4.1.0"
     const val FAST = "tessdata_fast:4.1.0"
     val downloadBytes = models.sumOf { it.size }
-    // Include a possible interrupted upgrade and a full replacement in the disk budget.
-    val peakBytes = (downloadBytes + legacy.sumOf { it.size } + NarModels.MAX_BYTES + PaddleDetector.BYTES) * 2
+    // Downloads are serialized: all installed packs + the largest single staged file.
+    // Interrupted stages are included by ModelStorage's live check before each write.
+    val peakBytes = downloadBytes + legacy.sumOf { it.size } + NarModels.MAX_BYTES +
+        PaddleDetector.BYTES + MangaDetector.BYTES * 2
     init { check(peakBytes <= 200L * 1024 * 1024) }
 
     fun directory(root: File, version: String) = if (version == BEST) File(root, "best") else root
@@ -84,6 +86,7 @@ internal object JapaneseModels {
     private fun clearFiles(dir: File) {
         models.forEach {
             val target = it.file(dir)
+            OnnxSessions.invalidate(target)
             Files.deleteIfExists(target.toPath())
             Files.deleteIfExists(File(target.path + ".part").toPath())
         }
@@ -105,7 +108,7 @@ internal object JapaneseModels {
                 connection.instanceFollowRedirects = false
                 check(connection.responseCode == 200)
                 connection.inputStream.use { input ->
-                    install(destination, model, input) { bytes ->
+                    install(destination, model, input, root) { bytes ->
                         progress(((done + bytes) * 100 / total).toInt())
                     }
                 }
@@ -115,10 +118,13 @@ internal object JapaneseModels {
         check(verify(root, version))
     }
 
-    internal fun install(root: File, model: Model, input: InputStream, progress: (Long) -> Unit) {
+    internal fun install(root: File, model: Model, input: InputStream, budgetRoot: File = root,
+                         progress: (Long) -> Unit) = synchronized(ModelStorage.lock) {
         val target = model.file(root)
         target.parentFile!!.mkdirs()
         val part = File(target.path + ".part")
+        ModelStorage.requireSpace(budgetRoot, part, model.size)
+        OnnxSessions.invalidate(target)
         try {
             part.outputStream().use { output ->
                 val buffer = ByteArray(32768)
@@ -128,6 +134,7 @@ internal object JapaneseModels {
                     if (n < 0) break
                     count += n
                     check(count <= model.size)
+                    ModelStorage.requireSpace(budgetRoot, part, count)
                     progress(count)
                     output.write(buffer, 0, n)
                 }

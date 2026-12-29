@@ -10,6 +10,8 @@ import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.imagetranslate.JapaneseModels
 import com.heihun.pixivplus.core.imagetranslate.NarModels
 import com.heihun.pixivplus.core.imagetranslate.PaddleDetector
+import com.heihun.pixivplus.core.imagetranslate.MangaDetector
+import com.heihun.pixivplus.core.imagetranslate.DetectorMode
 import com.heihun.pixivplus.core.imagetranslate.OcrMode
 import com.heihun.pixivplus.core.imagetranslate.ImageService
 import com.heihun.pixivplus.core.imagetranslate.VisionMode
@@ -122,53 +124,60 @@ internal object OcrSettingsDialog {
         addReadingOptions(activity, content)
         content.addView(UiKit.sectionTitle(activity, W.OCR_MODE()))
         val picker = UiKit.tonalButton(activity, "")
+        val detectorPicker = UiKit.tonalButton(activity, "")
+        val detectors = DetectorMode.entries
+        val detectorLabels = listOf(W.DETECTOR_NONE(), W.DETECTOR_TITLE(), W.DETECTOR_D_TITLE())
         fun refreshMode() {
             val mode = OcrMode.selected(root, store)
             picker.text = mode.option(root)
+            val detection = DetectorMode.selected(store)
+            detectorPicker.text = detectorLabels[detectors.indexOf(detection)] +
+                if (detection.ready(root)) "" else " · ${W.OCR_REQUIRED()}"
         }
         picker.setOnClickListener { choose(activity, false, ::refreshMode) }
+        detectorPicker.setOnClickListener {
+            ChoiceDialog.show(activity, W.DETECTOR_PICKER(), detectorLabels,
+                detectors.indexOf(DetectorMode.selected(store)), W.DETECTOR_D_HINT()) { index ->
+                store.put(ConfigKeys.MANGA_DETECTOR, detectors[index].name)
+                refreshMode()
+            }
+        }
         refreshMode()
         content.actionCard().apply {
             addView(UiKit.paragraph(activity, W.OCR_HINT()))
             addAction(picker)
+            addAction(detectorPicker)
         }
         content.addView(UiKit.sectionTitle(activity, W.IMAGE_MODELS()))
         modelControls(activity, content, root, cancel, null, ::refreshMode)
         modelControls(activity, content, root, cancel, OcrMode.BEST, ::refreshMode)
         modelControls(activity, content, root, cancel, OcrMode.FAST, ::refreshMode)
         modelControls(activity, content, root, cancel, OcrMode.NAR, ::refreshMode)
+        modelControls(activity, content, root, cancel, null, ::refreshMode, d = true)
         addOptions(activity, content, remote, ::refreshUploads)
         return content
     }
 
     private fun modelControls(activity: Activity, content: android.widget.LinearLayout, root: File,
-                              cancel: AtomicBoolean, mode: OcrMode?, refreshMode: () -> Unit) {
+                              cancel: AtomicBoolean, mode: OcrMode?, refreshMode: () -> Unit, d: Boolean = false) {
         val version = mode?.version
-        val pack = if (mode == null) PaddleDetector.pack else NarModels.pack
+        val pack = if (d) MangaDetector.pack else if (mode == null) PaddleDetector.pack else NarModels.pack
         val size = when (mode) {
             OcrMode.BEST -> "27.33 MiB"
             OcrMode.FAST -> "5.25 MiB"
-            null -> "4.60 MiB"
+            null -> if (d) "36.42 MiB" else "4.60 MiB"
             else -> "29.99 MiB"
         }
         val panel = content.actionCard()
-        panel.addView(UiKit.cardSectionTitle(activity, "${mode?.label() ?: W.DETECTOR_TITLE()} · $size"))
+        panel.addView(UiKit.cardSectionTitle(activity, "${mode?.label() ?: if (d) W.DETECTOR_D_TITLE() else W.DETECTOR_TITLE()} · $size"))
         val store = ConfigStoreRegistry.store
-        val detectorOptions = if (mode == null) LinearLayout(activity).also {
-            panel.addView(UiKit.paragraph(activity, W.DETECTOR_HINT()))
-            panel.addView(it)
-        } else null
+        if (mode == null) panel.addView(UiKit.paragraph(activity, if (d) W.DETECTOR_D_HINT() else W.DETECTOR_HINT()))
         if (mode == OcrMode.NAR) panel.addView(UiKit.paragraph(activity, W.NAR_HINT()))
         val action = UiKit.filledButton(activity, W.OCR_DOWNLOAD())
         val remove = UiKit.dangerTextButton(activity, W.OCR_REMOVE())
         fun refresh() {
             val partial = if (version == null) pack.present(root) else JapaneseModels.hasFiles(root, version)
             val ready = mode?.ready(root) ?: pack.ready(root)
-            detectorOptions?.apply {
-                removeAllViews()
-                if (ready) addView(UiKit.switchRow(activity, W.DETECTOR_ENABLE(), null,
-                    store.get(ConfigKeys.MANGA_DETECT)) { store.put(ConfigKeys.MANGA_DETECT, it) })
-            }
             action.text = when {
                 ready -> W.OCR_INSTALLED()
                 partial -> W.OCR_PARTIAL()
@@ -191,7 +200,10 @@ internal object OcrSettingsDialog {
                 val result = runCatching {
                     if (delete) {
                         if (version == null) pack.remove(root) else JapaneseModels.remove(root, version)
-                        if (mode == null) store.put(ConfigKeys.MANGA_DETECT, false)
+                        if (mode == null && DetectorMode.selected(store) == if (d) DetectorMode.D else DetectorMode.PADDLE) {
+                            store.put(ConfigKeys.MANGA_DETECTOR, DetectorMode.NONE.name)
+                            store.put(ConfigKeys.MANGA_DETECT, false)
+                        }
                     } else {
                         var last = -1
                         val progress = { percent: Int ->
@@ -211,7 +223,9 @@ internal object OcrSettingsDialog {
                     refresh()
                     refreshMode()
                     if (result.isFailure) Toast.makeText(activity,
-                        if (cancel.get()) C.CANCELLED() else W.OCR_DOWNLOAD_FAILED(), Toast.LENGTH_LONG).show()
+                        if (cancel.get()) C.CANCELLED()
+                        else if (result.exceptionOrNull()?.message == "OCR_MODEL_STORAGE_LIMIT") W.MODEL_STORAGE_LIMIT()
+                        else W.OCR_DOWNLOAD_FAILED(), Toast.LENGTH_LONG).show()
                 }
             }
         }

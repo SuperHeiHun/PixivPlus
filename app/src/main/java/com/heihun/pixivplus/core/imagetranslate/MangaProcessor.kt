@@ -26,16 +26,16 @@ internal class MangaProcessor(private val context: Context, private val store: C
     private val server = ImageService.activeServer(store)
     private val mode = OcrMode.selected(root, store)
     private val narPage = mode == OcrMode.NAR && server == null && !ai
-    private val detector = server == null && visionMode != VisionMode.DIRECT && PaddleDetector.enabled(root, store)
+    private val detector = if (server == null && visionMode != VisionMode.DIRECT) DetectorMode.active(root, store) else DetectorMode.NONE
     private val recognizer = when {
         visionMode == VisionMode.DIRECT -> "direct"
         server != null -> server
-        detector -> "${mode.cacheId}:db-v1:${PaddleDetector.REVISION}"
+        detector != DetectorMode.NONE -> "${mode.cacheId}:${detector.cacheId}"
         else -> mode.cacheId
     }
     fun matchesRecognitionSettings() = server == ImageService.activeServer(store) && vision == ImageService.vision(store) &&
         (server != null || visionMode == VisionMode.DIRECT ||
-            (mode == OcrMode.selected(root, store) && detector == PaddleDetector.enabled(root, store)))
+            (mode == OcrMode.selected(root, store) && detector == DetectorMode.active(root, store)))
 
     private fun translateStage() = when (visionMode) {
         VisionMode.ASSIST -> W.VISION_ASSIST()
@@ -58,7 +58,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
         val blocks = server?.let { ImageFailure.during(W.MANGA_REMOTE()) { ImageService.recognize(store, it, bitmap) } }
         val ocr = MangaCache.key(recognizer, "ocr-v4", version)
         var cacheable = true
-        val detected = if (visionMode == VisionMode.DIRECT) emptyList() else blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageFailure.during("OCR · ${mode.name}" + if (detector) " + PP-OCRv5" else "") {
+        val detected = if (visionMode == VisionMode.DIRECT) emptyList() else blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageFailure.during("OCR · ${mode.name}" + if (detector != DetectorMode.NONE) " + ${detector.name}" else "") {
             ImageOcr.recognize(root, bitmap, mode, detector) { cacheable = false }
         }.also {
             if (cacheable && it.isNotEmpty()) cache.store(ocr, w, h, it)

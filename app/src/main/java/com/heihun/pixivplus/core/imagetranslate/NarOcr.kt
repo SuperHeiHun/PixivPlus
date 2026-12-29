@@ -1,8 +1,6 @@
 package com.heihun.pixivplus.core.imagetranslate
 
 import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
 import android.graphics.Bitmap
 import android.graphics.Rect
 import com.heihun.pixivplus.core.task.TaskExecution
@@ -16,6 +14,12 @@ import kotlin.math.roundToInt
 /** Single-crop CPU inference for muscgab/manga-ocr-nar-small-distil. */
 internal object NarOcr {
     data class Grid(val rows: Int, val cols: Int, val width: Int, val height: Int)
+    private val grids = object : LinkedHashMap<Pair<Int, Int>, Grid>(32, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Int, Int>, Grid>?) = size > 256
+    }
+    private val positions = object : LinkedHashMap<Pair<Int, Int>, Pair<IntArray, IntArray>>(32, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Int, Int>, Pair<IntArray, IntArray>>?) = size > 64
+    }
 
     fun padding(w: Int, h: Int, pageEdge: Int): Int {
         val short = minOf(w, h)
@@ -65,12 +69,18 @@ internal object NarOcr {
         return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
     }
 
-    fun grid(w: Int, h: Int): Grid {
+    @Synchronized fun grid(w: Int, h: Int): Grid {
         require(w > 0 && h > 0)
+        grids[w to h]?.let { return it }
         val scale = (1..324).maxOf { cols -> minOf(cols * 14.0 / w, (324 / cols) * 14.0 / h) }
         val width = (w * scale).roundToInt().coerceAtLeast(1)
         val height = (h * scale).roundToInt().coerceAtLeast(1)
-        return Grid(ceil(height / 14.0).toInt(), ceil(width / 14.0).toInt(), width, height)
+        return Grid(ceil(height / 14.0).toInt(), ceil(width / 14.0).toInt(), width, height).also { grids[w to h] = it }
+    }
+
+    @Synchronized private fun positions(g: Grid) = positions.getOrPut(g.rows to g.cols) {
+        val count = g.rows * g.cols
+        IntArray(count) { it / g.cols } to IntArray(count) { it % g.cols }
     }
 
     fun decode(ids: LongArray, chars: List<String>): String = buildString {
@@ -118,23 +128,20 @@ internal object NarOcr {
     }
 
     fun retry(root: File, source: Bitmap, candidates: List<Rect>, detected: List<VerticalText.Box> = emptyList(),
-              art: List<VerticalText.Box> = emptyList(), artStart: Int = 0, grouped: Boolean = false): List<Region> {
+              art: List<VerticalText.Box> = emptyList(), artStart: Int = 0, grouped: Boolean = false,
+              directDetector: Boolean = false): List<Region> {
         if (candidates.isEmpty()) return emptyList()
-        check(NarModels.verify(root))
         val vocab = JSONObject(NarModels.vocab.file(root).readText()).getJSONArray("characters")
         require(vocab.length() == 6817)
         val chars = List(vocab.length()) { vocab.getString(it) }
-        val env = OrtEnvironment.getEnvironment()
-        return OrtSession.SessionOptions().use { options ->
-            options.setIntraOpNumThreads(2)
-            options.setInterOpNumThreads(1)
-            env.createSession(NarModels.graph.file(root).absolutePath, options).use { session ->
+        return OnnxSessions.use(NarModels.graph.file(root), { NarModels.verify(root) },
+            listOf(NarModels.graph.file(root), NarModels.vocab.file(root))) { env, session ->
                 candidates.mapIndexedNotNull { index, box ->
                     TaskExecution.check()
                     val bounds = VerticalText.Box(box.left, box.top, box.right, box.bottom)
                     val effect = index >= artStart && bounds in art
                     val crop = if (!grouped) box else Rect(box).apply {
-                        val pad = if (effect) (minOf(width(), height()) * .1).roundToInt()
+                        val pad = if (effect || directDetector) (minOf(width(), height()) * .1).roundToInt()
                             else padding(width(), height(), maxOf(source.width, source.height))
                         inset(-pad, -pad)
                         if (!intersect(0, 0, source.width, source.height)) return@mapIndexedNotNull null
@@ -147,8 +154,9 @@ internal object NarOcr {
                         val g = grid(rect.width(), rect.height())
                         val count = g.rows * g.cols
                         tensors["P"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(features(bitmap, rect, g, effect)), longArrayOf(count.toLong(), 588))
-                        input("R", IntArray(count) { it / g.cols })
-                        input("C", IntArray(count) { it % g.cols })
+                        val (rows, cols) = positions(g)
+                        input("R", rows)
+                        input("C", cols)
                         input("H", intArrayOf(g.rows))
                         input("W", intArrayOf(g.cols))
                         session.run(tensors).use { result ->
@@ -160,12 +168,12 @@ internal object NarOcr {
                         }
                     } finally { tensors.values.forEach { it.close() }; tensors.clear() }
                     val first = infer(source, crop)
-                    val refined = if (!grouped || effect) first else refine(first) {
+                    val refined = if (!grouped || effect || directDetector) first else refine(first) {
                         TaskExecution.check()
                         val mask = binary(source, crop) ?: return@refine null
                         try { infer(mask, Rect(0, 0, mask.width, mask.height)) } finally { mask.recycle() }
                     }
-                    val text = if (!grouped || effect || refined != first) refined else
+                    val text = if (!grouped || effect || directDetector || refined != first) refined else
                         confirmColumn(first, bounds, maxOf(source.width, source.height)) { part, pad ->
                             TaskExecution.check()
                             val rect = Rect(part.l - pad, part.t - pad, part.r + pad, part.b + pad)
@@ -176,7 +184,6 @@ internal object NarOcr {
                     val vertical = if (grouped) bounds.h * 1.45 > bounds.w else null
                     if (valid) Region(box, text, 65f, vertical, effect) else null
                 }
-            }
         }
     }
 }

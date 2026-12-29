@@ -66,9 +66,17 @@ internal object ImageOcr {
         }
     }
 
-    fun recognize(root: File, bitmap: Bitmap, mode: OcrMode, detector: Boolean, onFallbackFailure: () -> Unit): List<Region> {
+    fun recognize(root: File, bitmap: Bitmap, mode: OcrMode, detector: DetectorMode, onFallbackFailure: () -> Unit): List<Region> {
         val nar = mode.nar
-        val detected = if (detector) PaddleDetector.detect(root, bitmap, mode == OcrMode.NAR) else emptyList()
+        val detected = when (detector) {
+            DetectorMode.NONE -> emptyList()
+            DetectorMode.PADDLE -> PaddleDetector.detect(root, bitmap, mode == OcrMode.NAR)
+            DetectorMode.D -> MangaDetector.detect(root, bitmap)
+        }
+        if (mode == OcrMode.NAR && detector == DetectorMode.D) {
+            val boxes = detected.map { Rect(it.l, it.t, it.r, it.b) }
+            return NarOcr.retry(root, bitmap, boxes, detected, grouped = true, directDetector = true)
+        }
         val version = mode.version
         val (extra, art) = run {
             val w = bitmap.width; val h = bitmap.height

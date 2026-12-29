@@ -49,7 +49,7 @@ class PaddleDetectorTest {
 
     @Test fun manualPackChecksDigestAndDeletesOnlyItsOwnFiles() {
         assertFalse(ConfigKeys.MANGA_DETECT.defaultValue)
-        assertEquals(140_885_568L, JapaneseModels.peakBytes)
+        assertEquals(146_826_198L, JapaneseModels.peakBytes)
         val root = folder.root
         val pack = PaddleDetector.pack
         assertFalse(pack.ready(root))

@@ -32,6 +32,7 @@ internal class OnnxPack(private val repo: String, private val revision: String,
 
     @Synchronized fun remove(root: File) {
         files.forEach {
+            OnnxSessions.invalidate(it.file(root))
             Files.deleteIfExists(it.file(root).toPath())
             Files.deleteIfExists(File(it.file(root).path + ".part").toPath())
         }

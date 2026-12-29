@@ -123,6 +123,7 @@ object ConfigKeys {
     val MANGA_NAR = ConfigKey("manga_nar", false, { it.toString() }, { it.toBoolean() })
     val MANGA_OCR_MODE = ConfigKey("manga_ocr_mode", "", { it }, { it })
     val MANGA_DETECT = ConfigKey("manga_detect", false, Boolean::toString, String::toBoolean)
+    val MANGA_DETECTOR = ConfigKey("manga_detector", "", { it }, { it })
     val MANGA_SERVER = ConfigKey("manga_server", "", { it }, String::trim)
     val MANGA_TOKEN = ConfigKey("manga_token", "", { it }, String::trim)
     val MANGA_GRANT = ConfigKey("manga_grant", "", { it }, { it })
