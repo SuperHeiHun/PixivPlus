@@ -27,12 +27,15 @@ class InteractionConfirmFeature : ConfigurableFeature(
 ) {
     private val pending = WeakHashMap<Activity, InteractionPolicy.Once>()
     private val bookmarkApproval = BookmarkClickApproval()
+    private var contract: InteractionHostContract? = null
 
     override fun hook(host: Host) {
-        if (host.versionName != "6.192.1") {
+        val profile = InteractionHostContract.forHost(host.versionName, host.versionCode)
+        if (profile == null) {
             ModuleLog.w(displayName, "unsupported host; interaction hooks skipped")
             return
         }
+        contract = profile
         ForegroundActivityTracker.install(host.application)
         val prefix = "jp.pxv.android.feature.component.androidview.button."
         hookButton(host, prefix + "LikeButton") { bookmarkTarget(it, "e") }
@@ -44,7 +47,11 @@ class InteractionConfirmFeature : ConfigurableFeature(
     }
 
     private fun hookButton(host: Host, name: String, target: (View) -> InteractionTarget?) {
+        val profile = contract ?: return
         val clazz = ReflectUtil.loadClass(host.classLoader, name) ?: return
+        val field = when (clazz.simpleName) { "LikeButton" -> "e"; "FloatingLikeButton" -> "w"; else -> "d" }
+        val expectedType = if (clazz.simpleName == "FollowButton") profile.userClass else profile.workBase
+        if (ReflectUtil.findField(clazz, field)?.type?.name != expectedType) return
         val click = ReflectUtil.findMethod(clazz, "onClick", View::class.java)?.takeIf { it.returnType == Void.TYPE } ?: return
         XposedBridge.hookMethod(click, object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
@@ -56,18 +63,21 @@ class InteractionConfirmFeature : ConfigurableFeature(
                 }) param.result = null
             }
         })
-        ModuleLog.i(displayName, "click hook installed: ${clazz.simpleName}")
+        ModuleLog.i(displayName, "${host.versionName} click hook installed: ${clazz.simpleName}")
     }
 
     private fun hookLikeClickWrapper(host: Host) {
-        val clazz = sequenceOf("q0", "defpackage.q0")
+        val profile = contract ?: return
+        val clazz = sequenceOf(profile.likeWrapper, "defpackage.${profile.likeWrapper}")
             .mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }.firstOrNull() ?: return
+        if (ReflectUtil.findField(clazz, "a")?.type !=
+            (if (profile.byteVariant) Byte::class.javaPrimitiveType else Int::class.javaPrimitiveType)) return
         val click = ReflectUtil.findMethod(clazz, "onClick", View::class.java) ?: return
         XposedBridge.hookMethod(click, object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
-                // az4.setOnClickListener 的 q0 变体13先改变 LikeHeart，再调用 LikeButton。
-                // 仅处理这一已验证的按钮/回调组合，不拦截 q0 的其他菜单或点击变体。
-                if (ReflectUtil.readField(param.thisObject, "a") != 13) return
+                // 两版包装器的变体13均先改变 LikeHeart，再调用 LikeButton。
+                // 精确匹配变体类型和按钮/回调身份，不处理其他点击分支。
+                if (!profile.isVariant(ReflectUtil.readField(param.thisObject, "a"), 13)) return
                 val button = ReflectUtil.readField(param.thisObject, "b") as? View ?: return
                 if (button.javaClass.name != "jp.pxv.android.feature.component.androidview.button.LikeButton") return
                 if (ReflectUtil.readField(param.thisObject, "c") !== button) return
@@ -91,29 +101,24 @@ class InteractionConfirmFeature : ConfigurableFeature(
 
     private fun bookmarkTarget(button: View, field: String): InteractionTarget? {
         val work = ReflectUtil.readField(button, field) ?: return null
-        val kind = when (work.javaClass.name) {
-            "jp.pxv.android.domain.commonentity.PixivIllust" -> "illust"
-            "jp.pxv.android.domain.commonentity.PixivNovel" -> "novel"
-            else -> return null
-        }
-        return BookmarkTargetReader.read(work, kind)
+        return contract?.bookmarkTarget(work)
     }
 
     private fun followTarget(button: View): InteractionTarget? {
         val user = ReflectUtil.readField(button, "d") ?: return null
         // 被屏蔽用户的按钮实际执行解除屏蔽，不属于关注操作。
-        if (ReflectUtil.readField(user, "isAccessBlockingUser") == true) return null
-        val id = ReflectUtil.readField(user, "id") as? Long ?: return null
-        val followed = ReflectUtil.readField(user, "isFollowed") as? Boolean ?: return null
-        return InteractionTarget("user", id, if (followed) InteractionAction.FOLLOW_REMOVE else InteractionAction.FOLLOW_ADD)
+        return contract?.followTarget(user)
     }
 
     private fun hookWatchlistButtons(host: Host) {
-        val clazz = sequenceOf("sf0", "defpackage.sf0").mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }.firstOrNull() ?: return
+        val profile = contract ?: return
+        val clazz = sequenceOf(profile.watchButton, "defpackage.${profile.watchButton}")
+            .mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }.firstOrNull() ?: return
         val bind = clazz.declaredMethods.singleOrNull {
-            it.name == "p" && it.parameterCount == 7 && it.parameterTypes[0] == Long::class.javaPrimitiveType &&
-                it.parameterTypes[1] == Boolean::class.javaPrimitiveType && it.returnType == Void.TYPE
+            it.name == "p" && it.parameterTypes.map { type -> type.name } == profile.watchParameters && it.returnType == Void.TYPE
         } ?: return
+        if (ReflectUtil.findMethod(clazz, "getBinding")?.returnType?.name != profile.watchBinding ||
+            ReflectUtil.findField(clazz, "r")?.type != java.lang.Long::class.java) return
         XposedBridge.hookMethod(bind, object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 val owner = param.thisObject as? View ?: return
@@ -138,7 +143,9 @@ class InteractionConfirmFeature : ConfigurableFeature(
         override fun onClick(view: View) {
             val read = {
                 val id = ReflectUtil.readField(owner, "r") as? Long
-                if (id == null || !view.isShown) null else InteractionTarget(
+                val info = ReflectUtil.readField(view, "mListenerInfo")
+                val sameBinding = ReflectUtil.readField(info, "mOnClickListener") === this@WatchlistClick
+                if (!sameBinding || id == null || id <= 0 || !view.isShown) null else InteractionTarget(
                     owner.javaClass.name, id,
                     if (removing) InteractionAction.WATCHLIST_REMOVE else InteractionAction.WATCHLIST_ADD
                 )
@@ -151,16 +158,19 @@ class InteractionConfirmFeature : ConfigurableFeature(
     private val watchlistMenuScope = ThreadLocal<WatchlistMenuScope?>()
 
     private fun hookWatchlistRemovalMenu(host: Host) {
-        val clazz = sequenceOf("a34", "defpackage.a34").mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }.firstOrNull() ?: return
+        val profile = contract ?: return
+        val clazz = sequenceOf(profile.menuOpener, "defpackage.${profile.menuOpener}")
+            .mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }.firstOrNull() ?: return
+        if (ReflectUtil.findField(clazz, "a")?.type !=
+            (if (profile.byteVariant) Byte::class.javaPrimitiveType else Int::class.javaPrimitiveType)) return
         val click = ReflectUtil.findMethod(clazz, "onClick", View::class.java) ?: return
         XposedBridge.hookMethod(click, object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 param.setObjectExtra("plp_previous_scope", watchlistMenuScope.get())
-                val variant = ReflectUtil.readField(param.thisObject, "a") as? Int
+                val variant = ReflectUtil.readField(param.thisObject, "a")
                 val item = ReflectUtil.readField(param.thisObject, "e")
                 val view = param.args[0] as? View
-                if (variant in listOf(2, 3) && item != null && view != null &&
-                    item.javaClass.name.substringAfterLast('.') in listOf("h26", "j26")) {
+                if (item != null && view != null && profile.menuItemMatches(variant, item)) {
                     watchlistMenuScope.set(WatchlistMenuScope(view, item, param.thisObject))
                 } else watchlistMenuScope.remove()
             }
@@ -181,11 +191,7 @@ class InteractionConfirmFeature : ConfigurableFeature(
                         val read = {
                             val info = ReflectUtil.readField(scope.anchor, "mListenerInfo")
                             val sameBinding = ReflectUtil.readField(info, "mOnClickListener") === scope.opener
-                            val model = ReflectUtil.readField(scope.item, "b")
-                            val id = ReflectUtil.readField(model, "d") as? Long
-                            if (!sameBinding || id == null) null else InteractionTarget(
-                                scope.item.javaClass.name, id, InteractionAction.WATCHLIST_REMOVE
-                            )
+                            if (!sameBinding) null else profile.menuTarget(scope.item)
                         }
                         if (!confirm(scope.anchor, read) { original.onMenuItemClick(menuItem) }) original.onMenuItemClick(menuItem)
                         else true
