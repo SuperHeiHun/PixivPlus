@@ -150,20 +150,68 @@ internal object OcrSettingsDialog {
             addAction(picker)
             addAction(detectorPicker)
         }
-        runtimeControls(activity, content, root, cancel, ::refreshMode)
-        content.addView(UiKit.sectionTitle(activity, W.IMAGE_MODELS()))
-        modelControls(activity, content, root, cancel, null, ::refreshMode)
-        modelControls(activity, content, root, cancel, OcrMode.BEST, ::refreshMode)
-        modelControls(activity, content, root, cancel, OcrMode.FAST, ::refreshMode)
-        modelControls(activity, content, root, cancel, OcrMode.NAR, ::refreshMode)
-        modelControls(activity, content, root, cancel, null, ::refreshMode, d = true)
+        content.addView(UiKit.sectionTitle(activity, W.OCR_RESOURCES()))
+        content.addView(UiKit.card(activity).apply {
+            addView(UiKit.menuRow(activity, W.IMAGE_MODELS(), W.MODELS_DIALOG_HINT()) {
+                if (!cancel.get()) downloads(activity, content, root, runtimes = false, ::refreshMode)
+            })
+            addView(UiKit.divider(activity, 16, 16))
+            addView(UiKit.menuRow(activity, W.RUNTIME_TITLE(), W.RUNTIME_DIALOG_HINT()) {
+                if (!cancel.get()) downloads(activity, content, root, runtimes = true, ::refreshMode)
+            })
+        })
         addOptions(activity, content, remote, ::refreshUploads)
         return content
     }
 
+    private fun downloads(activity: Activity, owner: LinearLayout, root: File,
+                          runtimes: Boolean, refreshMode: () -> Unit) {
+        if (!owner.isAttachedToWindow || activity.isFinishing || activity.isDestroyed) return
+        val dialog = UiKit.dialog(activity)
+        val surface = UiKit.dialogSurface(activity)
+        val cancel = AtomicBoolean()
+        val title = if (runtimes) W.RUNTIME_TITLE() else W.IMAGE_MODELS()
+        surface.addView(UiKit.dialogHeader(activity, title, W.DOWNLOAD_DIALOG_HINT()) {
+            cancel.set(true)
+            UiKit.dismissAnimated(dialog, surface)
+        })
+        surface.addView(UiKit.divider(activity))
+        val list = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, UiKit.dp(activity, 16))
+        }
+        if (runtimes) runtimeControls(activity, list, root, cancel, refreshMode)
+        else {
+            modelControls(activity, list, root, cancel, null, refreshMode)
+            modelControls(activity, list, root, cancel, OcrMode.BEST, refreshMode)
+            modelControls(activity, list, root, cancel, OcrMode.FAST, refreshMode)
+            modelControls(activity, list, root, cancel, OcrMode.NAR, refreshMode)
+            modelControls(activity, list, root, cancel, null, refreshMode, d = true)
+        }
+        val height = (activity.resources.displayMetrics.heightPixels /
+            activity.resources.displayMetrics.density * 0.65f).toInt().coerceIn(160, 520)
+        surface.addView(UiKit.maxHeightScroll(activity, height).apply { addView(list) })
+        val detach = object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: android.view.View) = Unit
+            override fun onViewDetachedFromWindow(view: android.view.View) {
+                cancel.set(true)
+                dialog.dismiss()
+            }
+        }
+        owner.addOnAttachStateChangeListener(detach)
+        dialog.setOnDismissListener {
+            cancel.set(true)
+            owner.removeOnAttachStateChangeListener(detach)
+            if (owner.isAttachedToWindow) refreshMode()
+        }
+        dialog.setContentView(surface)
+        dialog.show()
+        UiKit.applyDialogWidth(dialog, 0.92f, 520)
+        UiKit.animateDialogIn(surface)
+    }
+
     private fun runtimeControls(activity: Activity, content: LinearLayout, root: File,
                                 cancel: AtomicBoolean, refreshMode: () -> Unit) {
-        content.addView(UiKit.sectionTitle(activity, W.RUNTIME_TITLE()))
         content.addView(UiKit.paragraph(activity, W.RUNTIME_HINT()))
         val abi = OcrRuntime.abi()
         if (abi == null) {
@@ -284,7 +332,9 @@ internal object OcrSettingsDialog {
                             check(!cancel.get())
                             if (percent != last) {
                                 last = percent
-                                activity.runOnUiThread { action.text = "${C.CANCEL()} · $percent%" }
+                                activity.runOnUiThread {
+                                    if (content.isAttachedToWindow) action.text = "${C.CANCEL()} · $percent%"
+                                }
                             }
                         }
                         if (version == null) pack.download(root, progress) else JapaneseModels.download(root, version, progress)
