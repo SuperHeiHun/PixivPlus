@@ -23,6 +23,7 @@ import com.heihun.pixivplus.core.util.FeatureMenuOrder
 import com.heihun.pixivplus.core.util.MenuHooks
 import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.core.util.WorkPopupHooks
+import com.heihun.pixivplus.core.util.WorkPopupHostContract
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.panel.ChoiceDialog
@@ -127,8 +128,10 @@ class IllustSaveFeature : ConfigurableFeature("illust_save", "插画与动图保
     private fun idOf(entity: Any?): Long = entity?.let {
         ReflectUtil.invoke(it, ReflectUtil.findMethod(it.javaClass, "getId")) as? Long
     } ?: 0L
-    private fun isIllust(entity: Any): Boolean = entity.javaClass.name == "jp.pxv.android.domain.commonentity.PixivIllust"
-    private fun isUgoira(entity: Any): Boolean = isIllust(entity) && ReflectUtil.readField(entity, "type") == "ugoira"
+    private fun isIllust(entity: Any): Boolean =
+        WorkPopupHostContract.forHost(Host.versionName, Host.versionCode)?.isIllust(entity) == true
+    private fun isUgoira(entity: Any): Boolean =
+        WorkPopupHostContract.forHost(Host.versionName, Host.versionCode)?.isUgoira(entity) == true
 
     private fun currentWork(activity: Activity): Pair<Long, Any?> {
         val pager = DetailPagerResolver.currentItem(activity)
