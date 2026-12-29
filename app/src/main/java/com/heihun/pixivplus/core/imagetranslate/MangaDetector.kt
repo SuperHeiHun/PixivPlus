@@ -58,7 +58,7 @@ internal object MangaDetector {
     // Only accessed inside the serial OnnxSessions lock.
     private var input: FloatArray? = null
     fun detect(root: File, source: Bitmap): List<VerticalText.Box> =
-        OnnxSessions.use(graph.file(root), { pack.verify(root) }) { env, session ->
+        OnnxSessions.use(root, graph.file(root), { pack.verify(root) }) { env, session ->
             TaskExecution.check()
             val pad = letterbox(source.width, source.height)
             val scaled = Bitmap.createScaledBitmap(source, pad.width, pad.height, true)

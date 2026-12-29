@@ -66,7 +66,9 @@ internal object ImageOcr {
         }
     }
 
-    fun recognize(root: File, bitmap: Bitmap, mode: OcrMode, detector: DetectorMode, onFallbackFailure: () -> Unit): List<Region> {
+    fun recognize(root: File, bitmap: Bitmap, mode: OcrMode, detector: DetectorMode, onFallbackFailure: () -> Unit): List<Region> =
+        synchronized(ModelStorage.lock) {
+        OcrRuntime.prepare(root, *OcrRuntime.required(mode, detector).toTypedArray())
         val nar = mode.nar
         val detected = when (detector) {
             DetectorMode.NONE -> emptyList()

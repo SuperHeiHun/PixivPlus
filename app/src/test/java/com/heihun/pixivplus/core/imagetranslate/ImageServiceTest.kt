@@ -7,6 +7,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ImageServiceTest {
+    @Test fun assistRecoversMalformedPageUsingNumberedImageRequests() {
+        val formats = mutableListOf<com.heihun.pixivplus.core.translate.OpenAiTranslationPolicy.Format>()
+        val result = ImageService.assist(listOf("甲", "乙"), "前文") { payload, format ->
+            formats += format
+            val page = org.json.JSONObject(payload).getJSONArray("page")
+            if (formats.size == 1) """[{"id":0,"text":"好"},{"id":0,"text":"重复"}]"""
+            else (0 until page.length()).joinToString("\n") { "#$it:译文${page.getJSONObject(it).getString("text")}" }
+        }
+        assertEquals(listOf("译文甲", "译文乙"), result)
+        assertEquals(3, formats.size)
+        assertEquals(com.heihun.pixivplus.core.translate.OpenAiTranslationPolicy.Format.PAGE_JSON, formats.first())
+        assertTrue(formats.drop(1).all { it == com.heihun.pixivplus.core.translate.OpenAiTranslationPolicy.Format.PAGE_LINES })
+    }
+
+    @Test fun assistPreservesDetailedFailureAndNeverRetriesTransportErrors() {
+        var calls = 0
+        val error = runCatching {
+            ImageService.assist(listOf("甲"), "") { _, _ -> calls++; "[]" }
+        }.exceptionOrNull() as ImageIssue
+        assertEquals(ImageIssue.Mapping.WRONG_COUNT, error.mapping)
+        assertEquals(2, calls)
+        calls = 0
+        val http = ImageIssue(ImageIssue.Kind.HTTP, 429)
+        assertSame(http, runCatching {
+            ImageService.assist(listOf("甲"), "") { _, _ -> calls++; throw http }
+        }.exceptionOrNull())
+        assertEquals(1, calls)
+        assertEquals(emptyList<String>(), ImageService.assist(emptyList(), "") { _, _ -> error("must not request") })
+    }
     @Test fun standaloneVisionNeedsCompleteConfigurationAndExplicitGrant() {
         val store = object : ConfigStore {
             val data = mutableMapOf<String, String>()

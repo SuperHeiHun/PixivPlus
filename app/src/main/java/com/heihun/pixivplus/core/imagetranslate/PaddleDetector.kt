@@ -41,7 +41,7 @@ internal object PaddleDetector {
     }
 
     fun detect(root: File, src: Bitmap, dual: Boolean = false): List<Box> {
-        return OnnxSessions.use(graph.file(root), { pack.verify(root) }) { env, session ->
+        return OnnxSessions.use(root, graph.file(root), { pack.verify(root) }) { env, session ->
                 val primary = pass(src, env, session, 960)
                 if (!dual) primary else merge(primary, pass(src, env, session, 1280))
         }

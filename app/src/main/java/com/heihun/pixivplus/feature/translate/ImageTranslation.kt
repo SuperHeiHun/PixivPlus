@@ -200,7 +200,11 @@ internal object ImageTranslation {
     }
 
     private fun ready(activity: Activity) = ImageService.direct(ConfigStoreRegistry.store) || ImageService.activeServer(ConfigStoreRegistry.store) != null ||
-        File(activity.noBackupFilesDir, "pixivplus-ocr").let { OcrMode.selected(it, ConfigStoreRegistry.store).ready(it) }
+        File(activity.noBackupFilesDir, "pixivplus-ocr").let {
+            val mode = OcrMode.selected(it, ConfigStoreRegistry.store)
+            mode.ready(it) && com.heihun.pixivplus.core.imagetranslate.OcrRuntime.ready(it, mode,
+                com.heihun.pixivplus.core.imagetranslate.DetectorMode.active(it, ConfigStoreRegistry.store))
+        }
 
     private fun requireModels(activity: Activity): Boolean {
         if (ready(activity)) return true

@@ -16,6 +16,8 @@ import com.heihun.pixivplus.core.imagetranslate.OcrMode
 import com.heihun.pixivplus.core.imagetranslate.ImageService
 import com.heihun.pixivplus.core.imagetranslate.VisionMode
 import com.heihun.pixivplus.core.imagetranslate.MangaCache
+import com.heihun.pixivplus.core.imagetranslate.OcrRuntime
+import com.heihun.pixivplus.core.imagetranslate.OcrRuntimeCatalog
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.ui.UiKit
@@ -148,6 +150,7 @@ internal object OcrSettingsDialog {
             addAction(picker)
             addAction(detectorPicker)
         }
+        runtimeControls(activity, content, root, cancel, ::refreshMode)
         content.addView(UiKit.sectionTitle(activity, W.IMAGE_MODELS()))
         modelControls(activity, content, root, cancel, null, ::refreshMode)
         modelControls(activity, content, root, cancel, OcrMode.BEST, ::refreshMode)
@@ -156,6 +159,77 @@ internal object OcrSettingsDialog {
         modelControls(activity, content, root, cancel, null, ::refreshMode, d = true)
         addOptions(activity, content, remote, ::refreshUploads)
         return content
+    }
+
+    private fun runtimeControls(activity: Activity, content: LinearLayout, root: File,
+                                cancel: AtomicBoolean, refreshMode: () -> Unit) {
+        content.addView(UiKit.sectionTitle(activity, W.RUNTIME_TITLE()))
+        content.addView(UiKit.paragraph(activity, W.RUNTIME_HINT()))
+        val abi = OcrRuntime.abi()
+        if (abi == null) {
+            content.addView(UiKit.paragraph(activity, W.RUNTIME_UNSUPPORTED()))
+            return
+        }
+        OcrRuntimeCatalog.archives.forEach { archive ->
+            val panel = content.actionCard()
+            panel.addView(UiKit.cardSectionTitle(activity, "${archive.id} · $abi"))
+            fun mib(bytes: Long) = java.lang.String.format(java.util.Locale.ROOT, "%.2f MiB", bytes / 1048576.0)
+            val sizes = W.RUNTIME_SIZES(mib(archive.bytes), mib(archive.files.getValue(abi).sumOf { it.bytes }))
+            panel.addView(UiKit.paragraph(activity, sizes))
+            val action = UiKit.filledButton(activity, W.OCR_DOWNLOAD())
+            val remove = UiKit.dangerTextButton(activity, W.OCR_REMOVE())
+            var running = false
+            fun refresh() {
+                action.text = if (archive.ready(root, abi)) W.OCR_INSTALLED() else W.OCR_DOWNLOAD()
+                action.isEnabled = !archive.ready(root, abi)
+                remove.visibility = if (archive.present(root, abi)) android.view.View.VISIBLE else android.view.View.GONE
+            }
+            fun start(delete: Boolean) {
+                if (running) { cancel.set(true); return }
+                if (!busy.compareAndSet(false, true)) return
+                running = true
+                cancel.set(false)
+                remove.visibility = android.view.View.GONE
+                action.isEnabled = !delete
+                action.text = C.CANCEL()
+                thread(name = "plp-ocr-runtime") {
+                    val result = runCatching {
+                        var last = -1
+                        if (delete) archive.remove(root, abi) else archive.download(root, abi) { percent ->
+                            check(!cancel.get())
+                            if (percent != last) {
+                                last = percent
+                                activity.runOnUiThread { if (content.isAttachedToWindow) action.text = "${C.CANCEL()} · $percent%" }
+                            }
+                        }
+                    }
+                    busy.set(false)
+                    activity.runOnUiThread {
+                        running = false
+                        if (!content.isAttachedToWindow) return@runOnUiThread
+                        refresh()
+                        refreshMode()
+                        Toast.makeText(activity, when {
+                            result.isSuccess && delete -> W.RUNTIME_REMOVED()
+                            result.isSuccess -> W.OCR_INSTALLED()
+                            cancel.get() -> C.CANCELLED()
+                            result.exceptionOrNull()?.message == "OCR_MODEL_STORAGE_LIMIT" -> W.MODEL_STORAGE_LIMIT()
+                            else -> W.RUNTIME_FAILED()
+                        }, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            action.setOnClickListener {
+                if (running) cancel.set(true) else ConfirmDialog.show(activity, W.RUNTIME_TITLE(),
+                    "${W.RUNTIME_CONFIRM()}\n\n${archive.id}\n${java.net.URI(archive.url).host}\n$abi\n$sizes") {
+                    if (content.isAttachedToWindow && !activity.isFinishing && !activity.isDestroyed) start(false)
+                }
+            }
+            remove.setOnClickListener { start(true) }
+            panel.addAction(action)
+            panel.addAction(remove, 8)
+            refresh()
+        }
     }
 
     private fun modelControls(activity: Activity, content: android.widget.LinearLayout, root: File,

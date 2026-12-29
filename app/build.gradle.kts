@@ -3,6 +3,9 @@ import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.android.build.api.instrumentation.InstrumentationScope
+import com.android.build.api.instrumentation.FramesComputationMode
+import com.heihun.build.OcrNativeLoadVisitorFactory
 
 plugins {
     id("com.android.application")
@@ -41,7 +44,8 @@ val sourceFingerprint = providers.provider {
     ).filter { it.isFile }
     val digest = MessageDigest.getInstance("SHA-256")
     digest.update("pixivplus-source-v1".toByteArray(Charsets.UTF_8))
-    (sources + configuration).distinct().sortedBy { it.relativeTo(rootProject.projectDir).invariantSeparatorsPath }
+    (sources + configuration + rootProject.fileTree("buildSrc/src").files + rootProject.file("buildSrc/build.gradle"))
+        .distinct().sortedBy { it.relativeTo(rootProject.projectDir).invariantSeparatorsPath }
         .forEach { source ->
             val path = source.relativeTo(rootProject.projectDir).invariantSeparatorsPath.toByteArray(Charsets.UTF_8)
             val content = source.readBytes()
@@ -90,6 +94,10 @@ android {
         }
     }
 
+    // Java interfaces remain in the APK. OCR native code is fetched only by an explicit settings action.
+    packaging.jniLibs.excludes += setOf("**/libonnxruntime*.so", "**/libtesseract.so", "**/libleptonica.so",
+        "**/libjpeg.so", "**/libpngx.so")
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -116,6 +124,11 @@ android {
         srcDir("src/main")
         include("assets/pixivplus/i18n/*.json")
     }
+}
+
+androidComponents.onVariants { variant ->
+    variant.instrumentation.transformClassesWith(OcrNativeLoadVisitorFactory::class.java, InstrumentationScope.ALL) { }
+    variant.instrumentation.setAsmFramesComputationMode(FramesComputationMode.COPY_FRAMES)
 }
 
 dependencies {

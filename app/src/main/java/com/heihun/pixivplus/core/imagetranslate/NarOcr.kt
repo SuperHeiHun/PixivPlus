@@ -134,7 +134,7 @@ internal object NarOcr {
         val vocab = JSONObject(NarModels.vocab.file(root).readText()).getJSONArray("characters")
         require(vocab.length() == 6817)
         val chars = List(vocab.length()) { vocab.getString(it) }
-        return OnnxSessions.use(NarModels.graph.file(root), { NarModels.verify(root) },
+        return OnnxSessions.use(root, NarModels.graph.file(root), { NarModels.verify(root) },
             listOf(NarModels.graph.file(root), NarModels.vocab.file(root))) { env, session ->
                 candidates.mapIndexedNotNull { index, box ->
                     TaskExecution.check()

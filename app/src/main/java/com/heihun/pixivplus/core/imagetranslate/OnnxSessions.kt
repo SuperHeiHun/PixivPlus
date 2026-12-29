@@ -10,10 +10,16 @@ internal object OnnxSessions {
     private data class Entry(val stamps: List<Pair<Long, Long>>, val session: OrtSession)
     private val entries = LinkedHashMap<String, Entry>(4, .75f, true)
 
-    @Synchronized fun <T> use(file: File, verify: () -> Boolean,
+    fun <T> use(root: File, file: File, verify: () -> Boolean,
                               dependencies: List<File> = listOf(file),
+                               block: (OrtEnvironment, OrtSession) -> T): T = synchronized(ModelStorage.lock) {
+        synchronized(this) { useLocked(root, file, verify, dependencies, block) }
+    }
+
+    private fun <T> useLocked(root: File, file: File, verify: () -> Boolean, dependencies: List<File>,
                               block: (OrtEnvironment, OrtSession) -> T): T {
         TaskExecution.check()
+        OcrRuntime.prepare(root, OcrRuntime.onnx)
         val key = file.absolutePath
         var entry = entries[key]
         val stamps = dependencies.map { it.length() to it.lastModified() }
