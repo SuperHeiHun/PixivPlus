@@ -95,12 +95,15 @@ internal object MangaText {
         val raw = send(request(lines, previous), Format.PAGE_JSON)
         try { return decode(raw, lines.size) } catch (_: ImageIssue) {
             // One page, at most two halves and four quarters. Keep successful siblings intact.
+            var context = previous
             fun retry(part: List<String>, canSplit: Boolean): List<String> {
                 TaskExecution.check()
-                val reply = send(request(part, previous), Format.PAGE_LINES)
+                val reply = send(request(part, context), Format.PAGE_LINES)
                 TaskExecution.check()
                 return try {
-                    decode(reply, part.size, retry = true)
+                    decode(reply, part.size, retry = true).also {
+                        context = MangaDialogue.append(context, it.joinToString("\n"))
+                    }
                 } catch (error: ImageIssue) {
                     if (!canSplit || part.size == 1) throw error
                     part.chunked((part.size + 1) / 2).flatMap { retry(it, false) }

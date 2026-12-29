@@ -44,7 +44,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
         null -> if (ai) "OpenAI Chat" else "Google Translate"
     }
 
-    fun pageKey(version: String, previous: String) = MangaCache.key("page-v4", version, settings,
+    fun pageKey(version: String, previous: String) = MangaCache.key("page-v5", version, settings,
         if (ai) previous.takeLast(600) else "", direction, recognizer, vision.orEmpty())
 
     fun cachedPage(key: String) = cache.page(key)
@@ -58,11 +58,14 @@ internal class MangaProcessor(private val context: Context, private val store: C
         val blocks = server?.let { ImageFailure.during(W.MANGA_REMOTE()) { ImageService.recognize(store, it, bitmap) } }
         val ocr = MangaCache.key(recognizer, "ocr-v4", version)
         var cacheable = true
-        val original = if (visionMode == VisionMode.DIRECT) emptyList() else blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageFailure.during("OCR · ${mode.name}" + if (detector) " + PP-OCRv5" else "") {
+        val detected = if (visionMode == VisionMode.DIRECT) emptyList() else blocks?.map(ImageService::region) ?: cache.regions(ocr, w, h) ?: ImageFailure.during("OCR · ${mode.name}" + if (detector) " + PP-OCRv5" else "") {
             ImageOcr.recognize(root, bitmap, mode, detector) { cacheable = false }
         }.also {
             if (cacheable && it.isNotEmpty()) cache.store(ocr, w, h, it)
         }
+        val original = if (blocks != null || detected.size < 2) detected else MangaDialogue.order(
+            detected.map { with(it.box) { VerticalText.Box(left, top, right, bottom) } }
+        ).map { detected[it] }
         if (visionMode == VisionMode.DIRECT || visionMode == VisionMode.HYBRID) {
             TaskExecution.check()
             val result = ImageFailure.during(translateStage()) { ImageService.translate(store, requireNotNull(vision), bitmap, original, previous) }
@@ -72,7 +75,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
         }
         if (original.isEmpty()) return MangaPage(w, h, emptyList(), "")
         TaskExecution.check()
-        val translation = MangaCache.key(ocr, settings, vision.orEmpty(), if (ai) previous.takeLast(600) else "",
+        val translation = MangaCache.key(ocr, settings, vision.orEmpty(), if (ai) "dialogue-v2:${previous.takeLast(600)}" else "",
             *original.map { it.text }.toTypedArray())
         val cached = cache.regions(translation, w, h)?.takeIf { it.size == original.size }
         val translated = cached?.mapIndexed { i, line -> original[i].copy(text = line.text) } ?: ImageFailure.during(translateStage()) {

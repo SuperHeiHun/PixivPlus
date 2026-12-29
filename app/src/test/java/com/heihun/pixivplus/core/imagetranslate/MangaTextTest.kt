@@ -29,7 +29,7 @@ class MangaTextTest {
         val result = MangaText.openAi(listOf("a", "b", "c"), "prev") { payload, format ->
             assertEquals(if (calls.isEmpty()) Format.PAGE_JSON else Format.PAGE_LINES, format)
             val input = JSONObject(payload)
-            assertEquals("prev", input.getString("previous"))
+            assertEquals(if (calls.size == 2) "prev\n甲\n乙" else "prev", input.getString("previous"))
             val page = input.getJSONArray("page")
             calls.add(page.length())
             assertEquals(0, page.getJSONObject(0).getInt("id"))
@@ -41,6 +41,22 @@ class MangaTextTest {
         }
         assertEquals(listOf(3, 2, 1), calls)
         assertEquals(listOf("甲", "乙", "丙"), result)
+    }
+
+    @Test fun onlyValidatedQuartersEnterFollowingContext() {
+        val contexts = mutableListOf<String>()
+        val result = MangaText.openAi(listOf("a", "b", "c", "d"), "前") { payload, _ ->
+            contexts.add(JSONObject(payload).getString("previous"))
+            when (contexts.size) {
+                3 -> "#0: 甲"
+                4 -> "#0: 乙"
+                6 -> "#0: 丙"
+                7 -> "#0: 丁"
+                else -> "#0: 无效"
+            }
+        }
+        assertEquals(listOf("甲", "乙", "丙", "丁"), result)
+        assertEquals(listOf("前", "前", "前", "前\n甲", "前\n甲\n乙", "前\n甲\n乙", "前\n甲\n乙\n丙"), contexts)
     }
 
     @Test fun noRetryOnHttpOrCancellation() {

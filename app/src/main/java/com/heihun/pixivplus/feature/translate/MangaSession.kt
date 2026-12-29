@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import com.heihun.pixivplus.core.config.ConfigKeys as K
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.imagetranslate.MangaPage
+import com.heihun.pixivplus.core.imagetranslate.MangaDialogue
 import com.heihun.pixivplus.core.imagetranslate.MangaProcessor
 import com.heihun.pixivplus.core.media.OutputTransaction
 import com.heihun.pixivplus.core.media.SavedFile
@@ -21,8 +22,7 @@ internal class MangaSession(private val context: Context, val work: MangaSource)
     val results = MangaResults()
     fun restore(result: MangaResults.Result) = processor.cachedPage(result.key)?.also { results.remember(result, it) }
     fun matchesRecognitionSettings() = processor.matchesRecognitionSettings()
-    private val previous = mutableMapOf<Int, String>()
-    private val endings = mutableMapOf<Int, String>()
+    private val dialogue = MangaDialogue()
     @Volatile var requested = work.index
     @Volatile var processing = work.index
     @Volatile var automatic = false
@@ -41,11 +41,11 @@ internal class MangaSession(private val context: Context, val work: MangaSource)
         check(store.get(K.IMAGE_TRANSLATE_HOLD) || store.get(K.IMAGE_TRANSLATE_MENU))
         processing = index
         val url = work.urls[index]
-        val contextText = previous.getOrPut(index) { endings[index - 1].orEmpty() }
+        val contextText = dialogue.before(index)
         val page = processor.process(url, contextText) {
             if (bitmap != null) processor.sample(bitmap()) else processor.download(url)
         }
-        endings[index] = page.text.takeLast(600)
+        dialogue.completed(index, contextText, page.text)
         results.record(index, processor.pageKey(url, contextText), page)
         return page
     }

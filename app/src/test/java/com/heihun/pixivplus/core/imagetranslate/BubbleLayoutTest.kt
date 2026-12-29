@@ -4,6 +4,42 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BubbleLayoutTest {
+    @Test fun fitAvoidsLeadingCommaWithinSizeBudget() {
+        val g = "一二三四五，六七八九".codePoints().toArray()
+        val (step, sizes) = BubbleLayout.fit(g, 108, 20, 16)
+        assertEquals(18, step)
+        assertEquals(0, BubbleLayout.awkward(g, sizes))
+        assertEquals(20, BubbleLayout.fit(g, 108, 20, 17).first)
+        assertEquals(20, BubbleLayout.fit(g, 100, 20, 0).first)
+    }
+
+    @Test fun verticalQuotesNumbersAndPauses() {
+        for (s in listOf("他问「好吗」", "一二12三四", "一二——三四", "一二三……四")) {
+            val g = s.codePoints().toArray()
+            assertEquals(0, BubbleLayout.awkward(g, BubbleLayout.columns(g, 4)))
+        }
+        assertEquals("﹁︙︱﹂😀", "“…”".replace("…", "…—").plus("😀").codePoints().toArray()
+            .joinToString("") { BubbleLayout.verticalGlyph(it) })
+    }
+
+    @Test fun sameBandReadsFromRightWithoutChainingRows() {
+        val boxes = listOf(VerticalText.Box(0, 0, 40, 100), VerticalText.Box(60, 20, 100, 120),
+            VerticalText.Box(140, 60, 170, 160))
+        assertEquals(listOf(1, 0, 2), MangaDialogue.order(boxes))
+    }
+
+    @Test fun contextCrossesBlankPagesButNeverGapsOrFuturePages() {
+        val history = MangaDialogue()
+        history.completed(2, "", "乙")
+        assertEquals("", history.before(1))
+        history.completed(0, "", "甲")
+        assertEquals("乙", history.before(3))
+        history.completed(1, history.before(1), "")
+        assertEquals("", history.before(2))
+        assertEquals("甲\n乙", history.before(3))
+        assertEquals("文".repeat(599), MangaDialogue.append("", "😀" + "文".repeat(599)))
+    }
+
     @Test fun preserveOutlineAndRepairPinkGradient() {
         val src = IntArray(1600) { 0xffffccdd.toInt() + (it / 40 / 2 shl 8) }
         for (y in 0..24) src[y * 40 + 3] = 0xff000000.toInt()

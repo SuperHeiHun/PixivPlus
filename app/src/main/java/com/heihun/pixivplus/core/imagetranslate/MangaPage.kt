@@ -70,6 +70,7 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
         private fun typeset(canvas: Canvas, text: String, dark: Boolean, vertical: Boolean, minimum: Int): Boolean {
             val margin = (minOf(canvas.width, canvas.height) / 14).coerceIn(1, 8)
             val w = canvas.width - margin * 2; val h = canvas.height - margin * 2
+            if (w <= 0 || h <= 0 || text.isBlank()) return false
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = if (dark) Color.WHITE else Color.BLACK }
             val glyphs = if (vertical) text.filterNot { it.isWhitespace() }.codePoints().toArray() else IntArray(0)
             fun horizontal() = StaticLayout.Builder.obtain(text, 0, text.length, paint, w)
@@ -83,27 +84,30 @@ internal class MangaPage(val width: Int, val height: Int, val tiles: List<Tile>,
             while (low < high) {
                 val mid = (low + high + 1) / 2
                 paint.textSize = mid * 0.9f
-                val fits = if (vertical) (w / mid) * (h / mid) >= glyphs.size else horizontal().height <= h
+                val fits = if (vertical) (w / mid) * (h / mid) >= glyphs.size else horizontal().let { layout ->
+                    layout.height <= h && (0 until layout.lineCount).all { layout.getLineMax(it) <= w }
+                }
                 if (fits) low = mid else high = mid - 1
             }
             paint.textSize = low * 0.9f
-            if (paint.textSize < minimum) return false
+            if (paint.textSize < minimum || low == 1 && vertical && w * h < glyphs.size) return false
             if (!vertical) {
                 val layout = horizontal()
+                if (layout.height > h || (0 until layout.lineCount).any { layout.getLineMax(it) > w }) return false
                 canvas.translate(margin.toFloat(), (canvas.height - layout.height) / 2f)
                 layout.draw(canvas)
                 return true
             }
             paint.textAlign = Paint.Align.CENTER
-            val rows = h / low
-            val sizes = BubbleLayout.columns(glyphs, rows)
+            val (step, sizes) = BubbleLayout.fit(glyphs, h, low, minimum)
+            low = step
+            paint.textSize = step * .9f
             val baseline = (canvas.height - ((sizes.maxOrNull() ?: 1) - 1) * low - paint.ascent() - paint.descent()) / 2f
             var offset = 0
             sizes.forEachIndexed { column, size -> repeat(size) { row ->
                 val cp = glyphs[offset++]
-                val glyph = when (cp.toChar()) {
-                    '（', '(' -> "︵"; '）', ')' -> "︶"; '「' -> "﹁"; '」' -> "﹂"; '…' -> "︙"
-                    else -> String(Character.toChars(cp))
+                val glyph = BubbleLayout.verticalGlyph(cp).let {
+                    if (paint.hasGlyph(it)) it else String(Character.toChars(cp))
                 }
                 val x = (canvas.width + (sizes.size - 1) * low) / 2f - column * low
                 canvas.drawText(glyph, x, baseline + row * low, paint)
