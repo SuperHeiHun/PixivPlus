@@ -8,6 +8,7 @@ import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.i18n.DrawerText as D
 import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.util.ReflectUtil
+import com.heihun.pixivplus.core.util.DetailPagerResolver
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import de.robv.android.xposed.XC_MethodHook
@@ -27,8 +28,12 @@ class BottomSlimFeature : ConfigurableFeature("bottom_slim", "底栏精简", Con
     private val hooked = HashSet<Method>()
     private val applying = ThreadLocal<Boolean>()
     private val pending = WeakHashMap<View, Int>()
+    private var contract: BottomHostContract? = null
 
     override fun hook(host: Host) {
+        val mapping = BottomHostContract.forHost(host.versionName, host.versionCode) ?: return
+        if (!mapping.verify(host.classLoader)) return
+        contract = mapping
         val clazz = ReflectUtil.loadClass(host.classLoader,
             "com.google.android.material.bottomnavigation.BottomNavigationView") ?: return
         val measure = ReflectUtil.findMethod(clazz, "onMeasure", Int::class.javaPrimitiveType!!,
@@ -36,13 +41,16 @@ class BottomSlimFeature : ConfigurableFeature("bottom_slim", "底栏精简", Con
         XposedBridge.hookMethod(measure, object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 val view = param.thisObject as? View ?: return
-                if (name(view, view.id) != "bottom_navigation") return
+                if (!isMainBottom(view)) return
                 views[view] = true
                 apply(view)
             }
         })
-        ModuleLog.i(displayName, "main bottom navigation measure/visibility guards installed")
+        ModuleLog.i(displayName, "${host.versionName} exact main bottom navigation guards installed")
     }
+
+    private fun isMainBottom(view: View): Boolean = name(view, view.id) == "bottom_navigation" &&
+        contract?.matches(DetailPagerResolver.activityOf(view.context), view) == true
 
     override fun onConfigChanged(host: Host) {
         for (view in views.keys.toList()) view.post { apply(view) }
@@ -75,6 +83,7 @@ class BottomSlimFeature : ConfigurableFeature("bottom_slim", "底栏精简", Con
                     if (param.args[0] != true || applying.get() == true) return
                     val target = param.thisObject as? MenuItem ?: return
                     val owner = items[target]?.get() ?: return
+                    if (!isMainBottom(owner)) return
                     val menu = menu(owner) ?: return
                     if (name(owner, target.itemId) in hidden(owner, menu)) param.args[0] = false
                 }
@@ -86,7 +95,7 @@ class BottomSlimFeature : ConfigurableFeature("bottom_slim", "底栏精简", Con
     }
 
     private fun apply(view: View) {
-        if (applying.get() == true) return
+        if (applying.get() == true || !isMainBottom(view)) return
         val currentMenu = menu(view) ?: return
         applying.set(true)
         try {
@@ -107,6 +116,7 @@ class BottomSlimFeature : ConfigurableFeature("bottom_slim", "底栏精简", Con
                     val targetId = next.itemId
                     view.post {
                         pending.remove(view)
+                        if (!isMainBottom(view)) return@post
                         val current = ReflectUtil.invoke(view, ReflectUtil.findMethod(view.javaClass, "getSelectedItemId"))
                         val latest = menu(view)
                         if (current == selected && latest != null && name(view, selected) in hidden(view, latest) &&

@@ -94,18 +94,23 @@ class AdsFeature : ConfigurableFeature("ads", "广告移除", ConfigKeys.ADS_REM
     }
 
     private fun hookSelfServeModel(host: Host) {
-        val clazz = ReflectUtil.loadClass(host.classLoader, AdAnchors.SELF_SERVE_MODEL_CLASS)
+        val mapping = AdModelHostContract.forHost(host.versionName, host.versionCode) ?: return
+        val clazz = ReflectUtil.loadClass(host.classLoader, mapping.model)
         if (clazz == null) {
             ModuleLog.w(displayName, "self serve model not found")
             return
         }
-        for (name in listOf("getAdImageUrl", "getClickUrl")) {
+        if (!mapping.verify(clazz)) {
+            ModuleLog.w(displayName, "self serve model contract unavailable")
+            return
+        }
+        for (name in mapping.getters.keys) {
             val method = ReflectUtil.findMethod(clazz, name) ?: continue
             if (!hooked.add(method)) continue
             try {
                 XposedBridge.hookMethod(method, object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
-                        if (!adsEnabled) return
+                        if (!adsEnabled || param.hasThrowable()) return
                         param.result = ""
                     }
                 })
@@ -115,6 +120,7 @@ class AdsFeature : ConfigurableFeature("ads", "广告移除", ConfigKeys.ADS_REM
                 ModuleLog.w(displayName, "hook ${clazz.name}.${name} failed", t)
             }
         }
+        ModuleLog.i(displayName, "${host.versionName} exact self-serve ad model hooks installed")
     }
 
     private fun hookDetailAdItem(host: Host) {

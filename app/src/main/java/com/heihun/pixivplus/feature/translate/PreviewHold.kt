@@ -9,6 +9,7 @@ import android.widget.ImageView
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.util.ReflectUtil
+import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
@@ -29,11 +30,14 @@ internal class PreviewHold(private val activity: () -> Activity?) {
     }
 
     fun install(host: Host) {
-        val type = ReflectUtil.loadClass(host.classLoader, "q17") ?: return
+        val mapping = PreviewGestureHostContract.forHost(host.versionName, host.versionCode) ?: return
+        if (!mapping.verify(host.classLoader)) return
+        val type = ReflectUtil.loadClass(host.classLoader, mapping.listener) ?: return
         val touch = ReflectUtil.findMethod(type, "onTouch", View::class.java, MotionEvent::class.java) ?: return
         XposedBridge.hookMethod(touch, object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 val image = param.args[0] as? ImageView ?: return
+                if (!mapping.owns(param.thisObject, image)) return
                 val event = param.args[1] as? MotionEvent ?: return
                 val action = event.actionMasked
                 if (action == MotionEvent.ACTION_DOWN) {
@@ -75,5 +79,6 @@ internal class PreviewHold(private val activity: () -> Activity?) {
                 }
             }
         })
+        ModuleLog.i("PreviewHold", "${host.versionName} exact fullscreen hold listener installed")
     }
 }
