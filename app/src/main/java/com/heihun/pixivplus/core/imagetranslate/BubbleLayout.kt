@@ -1,6 +1,16 @@
 package com.heihun.pixivplus.core.imagetranslate
 
 internal object BubbleLayout {
+    const val VERSION = "typeset-v2"
+    fun automaticVertical(text: String, preferred: Boolean): Boolean {
+        if (!preferred || '\n' in text.trim()) return false
+        val points = text.codePoints().toArray()
+        val cjk = points.count { it in 0x3040..0x30ff || it in 0x3400..0x9fff || it in 0x20000..0x3134f }
+        val latin = points.count { it in 'a'.code..'z'.code || it in 'A'.code..'Z'.code }
+        return cjk > 0 && latin <= cjk
+    }
+
+    fun cornerPunctuation(cp: Int) = cp in intArrayOf('。'.code, '、'.code, '，'.code, '．'.code)
     private const val CLOSING = "。、，！？：；…)）】」』!?.,:;》〉〕”’]％%"
     private const val OPENING = "（(【「『《〈〔“‘["
 
@@ -28,18 +38,19 @@ internal object BubbleLayout {
         else -> String(Character.toChars(cp))
     }
 
-    fun fit(glyphs: IntArray, height: Int, largest: Int, minimum: Int): Pair<Int, IntArray> {
+    fun fit(glyphs: IntArray, height: Int, largest: Int, minimum: Int, width: Int = Int.MAX_VALUE): Pair<Int, IntArray> {
+        require(height > 0 && largest > 0 && width > 0)
         var step = largest
         var rows = height / step
         var sizes = columns(glyphs, rows)
         var breaks = awkward(glyphs, sizes)
         while (breaks > 0) {
             val candidate = height / (rows + 1)
-            if (candidate * 10 < largest * 9 || candidate * .9f < minimum) break
+            if (candidate <= 0 || candidate * 10 < largest * 9 || candidate * .9f < minimum) break
             rows = height / candidate
             val alternative = columns(glyphs, rows)
             val score = awkward(glyphs, alternative)
-            if (score < breaks) {
+            if (score < breaks && alternative.size.toLong() * candidate <= width) {
                 step = candidate
                 sizes = alternative
                 breaks = score

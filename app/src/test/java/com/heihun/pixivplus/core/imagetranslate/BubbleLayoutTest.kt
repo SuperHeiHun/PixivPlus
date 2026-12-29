@@ -4,6 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BubbleLayoutTest {
+    @Test fun automaticDirectionRespectsLatinAndExplicitParagraphs() {
+        assertTrue(BubbleLayout.automaticVertical("你好吗？", true))
+        assertFalse(BubbleLayout.automaticVertical("Hello世界", true))
+        assertFalse(BubbleLayout.automaticVertical("你好\n再见", true))
+        assertFalse(BubbleLayout.automaticVertical("你好", false))
+        assertTrue(BubbleLayout.automaticVertical("𠮷野", true))
+        assertTrue(BubbleLayout.cornerPunctuation('。'.code))
+        assertFalse(BubbleLayout.cornerPunctuation('！'.code))
+    }
+
+    @Test fun punctuationRefitNeverExceedsAvailableColumnWidth() {
+        for (n in 1..100) for (width in listOf(20, 40, 80)) {
+            val g = IntArray(n) { if (it % 5 == 4) '，'.code else '文'.code }
+            val largest = (1..20).lastOrNull { (width / it) * (108 / it) >= n } ?: continue
+            val (step, sizes) = BubbleLayout.fit(g, 108, largest, 0, width)
+            assertTrue(sizes.size * step <= width)
+            assertTrue(sizes.all { it * step <= 108 })
+            assertEquals(n, sizes.sum())
+        }
+    }
     @Test fun fitAvoidsLeadingCommaWithinSizeBudget() {
         val g = "一二三四五，六七八九".codePoints().toArray()
         val (step, sizes) = BubbleLayout.fit(g, 108, 20, 16)

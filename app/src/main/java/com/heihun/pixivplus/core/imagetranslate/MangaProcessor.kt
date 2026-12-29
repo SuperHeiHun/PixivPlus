@@ -44,7 +44,7 @@ internal class MangaProcessor(private val context: Context, private val store: C
         null -> if (ai) "OpenAI Chat" else "Google Translate"
     }
 
-    fun pageKey(version: String, previous: String) = MangaCache.key("page-v5", version, settings,
+    fun pageKey(version: String, previous: String) = MangaCache.key("page-v5", BubbleLayout.VERSION, version, settings,
         if (ai) previous.takeLast(600) else "", direction, recognizer, vision.orEmpty())
 
     fun cachedPage(key: String) = cache.page(key)
