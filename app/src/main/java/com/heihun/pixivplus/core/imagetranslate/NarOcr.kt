@@ -36,6 +36,19 @@ internal object NarOcr {
             repeatedKana.findAll(alt).count() < repeats && readable(alt, true)) alt else text
     }
 
+    // A wider crop can restore a radical, but only accept it when a separate column agrees.
+    internal fun confirmColumn(text: String, box: VerticalText.Box, edge: Int,
+                               read: (VerticalText.Box, Int) -> String): String {
+        if (box.w * 960 !in 32 * edge..50 * edge || box.h <= 1.7 * box.w || box.h >= 3.4 * box.w ||
+            text.count(Char::isLetterOrDigit) < 9 || text.none { it in '一'..'鿿' }) return text
+        val alt = read(box, (box.w * .2).roundToInt())
+        if (alt.length != text.length) return text
+        val index = text.indices.singleOrNull { text[it] != alt[it] } ?: return text
+        if (index !in text.length / 3..text.length - 4 || text[index] !in '一'..'鿿' || alt[index] !in '一'..'鿿') return text
+        val left = box.copy(r = box.l + (box.w * .4).roundToInt())
+        return if (read(left, (left.w * .1).roundToInt()) == alt.substring(index)) alt else text
+    }
+
     private fun binary(source: Bitmap, crop: Rect): Bitmap? {
         val w = crop.width(); val h = crop.height()
         if (w * h > 512 * 1024) return null
@@ -124,15 +137,15 @@ internal object NarOcr {
                         val pad = if (effect) (minOf(width(), height()) * .1).roundToInt()
                             else padding(width(), height(), maxOf(source.width, source.height))
                         inset(-pad, -pad)
-                        intersect(0, 0, source.width, source.height)
+                        if (!intersect(0, 0, source.width, source.height)) return@mapIndexedNotNull null
                     }
-                    val g = grid(crop.width(), crop.height())
-                    val count = g.rows * g.cols
                     val tensors = mutableMapOf<String, OnnxTensor>()
                     fun input(name: String, values: IntArray) {
                         tensors[name] = OnnxTensor.createTensor(env, IntBuffer.wrap(values), longArrayOf(values.size.toLong()))
                     }
                     fun infer(bitmap: Bitmap, rect: Rect): String = try {
+                        val g = grid(rect.width(), rect.height())
+                        val count = g.rows * g.cols
                         tensors["P"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(features(bitmap, rect, g, effect)), longArrayOf(count.toLong(), 588))
                         input("R", IntArray(count) { it / g.cols })
                         input("C", IntArray(count) { it % g.cols })
@@ -147,11 +160,18 @@ internal object NarOcr {
                         }
                     } finally { tensors.values.forEach { it.close() }; tensors.clear() }
                     val first = infer(source, crop)
-                    val text = if (!grouped || effect) first else refine(first) {
+                    val refined = if (!grouped || effect) first else refine(first) {
                         TaskExecution.check()
                         val mask = binary(source, crop) ?: return@refine null
                         try { infer(mask, Rect(0, 0, mask.width, mask.height)) } finally { mask.recycle() }
                     }
+                    val text = if (!grouped || effect || refined != first) refined else
+                        confirmColumn(first, bounds, maxOf(source.width, source.height)) { part, pad ->
+                            TaskExecution.check()
+                            val rect = Rect(part.l - pad, part.t - pad, part.r + pad, part.b + pad)
+                            if (!rect.intersect(0, 0, source.width, source.height) ||
+                                candidates.any { it !== box && Rect.intersects(it, rect) }) first else infer(source, rect)
+                        }
                     val valid = if (effect) ArtText.readable(text) else readable(text, bounds in detected)
                     val vertical = if (grouped) bounds.h * 1.45 > bounds.w else null
                     if (valid) Region(box, text, 65f, vertical, effect) else null

@@ -10,6 +10,45 @@ internal object NarBubbles {
     private val Box.area get() = w * h
     private fun Box.cover(other: Box) = Box(minOf(l, other.l), minOf(t, other.t), maxOf(r, other.r), maxOf(b, other.b))
 
+    // Follow a vertical ellipsis only across clean whitespace. Stop at panel lines or other ink.
+    internal fun extend(box: Box, width: Int, height: Int, scale: Double, light: (Int, Int) -> Int): Box {
+        if (box.w !in 1..(32 * scale).roundToInt() || box.h > 130 * scale || box.w > box.h * 1.6) return box
+        val pad = (2 * scale).roundToInt().coerceAtLeast(1)
+        fun scan(direction: Int): Int {
+            val start = if (direction > 0) box.b else box.t - 1
+            var first = -1; var center = 0; var last = -1; var period = 0
+            var count = 0; var depth = 0; var accepted = 0
+            for (offset in 0..(52 * scale).roundToInt()) {
+                val y = start + direction * offset
+                if (y !in 0 until height || offset - last > 10 * scale) break
+                var left = box.r; var right = box.l - 1
+                for (x in box.l until box.r) if (light(x, y) < 160) {
+                    left = minOf(left, x); right = x
+                }
+                if (left > right) { depth = 0; continue }
+                if (right - left + 1 > 4.5 * scale || left == box.l || right == box.r - 1) break
+                val x = (left + right) / 2
+                if (count > 0 && abs(x - center) > 1.5 * scale) break
+                if (depth == 0) {
+                    val spacing = offset - first
+                    if (count > 0 && (spacing < 3 * scale || spacing > 8.5 * scale)) break
+                    if (count > 1 && abs(spacing - period) > 1.5 * scale) break
+                    if (count == 0) center = x
+                    if (count == 1) period = spacing
+                    first = offset; count++
+                }
+                if (++depth > 4.5 * scale) break
+                if (count == 3 || count == 6) accepted = offset + 1
+                last = offset
+            }
+            return accepted
+        }
+        val top = scan(-1); val bottom = scan(1)
+        if (top + bottom == 0) return box
+        return Box(maxOf(0, box.l - pad), maxOf(0, box.t - top - pad),
+            minOf(width, box.r + pad), minOf(height, box.b + bottom + pad))
+    }
+
     // Read the short right-hand column separately before joining it to the longer utterance.
     fun lead(body: Box, right: Box, text: String, light: (Int, Int) -> Int): Boolean {
         val w = right.w
@@ -48,6 +87,8 @@ internal object NarBubbles {
                 return dx < .9 * n && dy < -.6 * n && maxOf(a.h, b.h) < 2 * n
             if (a.w > 1.25 * a.h || b.w > 1.25 * b.h) return false
             if (dx < -.3 * m && dy >= 0 && dy <= 1.15 * m && maxOf(a.w, b.w) < 1.9 * m) {
+                if (dy > .6 * m && maxOf(a.w, b.w) < 1.5 * m && abs(a.l - b.l) > .3 * m &&
+                    abs(a.l - b.l) < .7 * m && n > 1.5 * m) return false
                 if (n > 2 * m && (dx >= -.55 * m || dy > .75 * m)) return false
                 for (row in y - dy until y) {
                     var ink = 0
@@ -153,7 +194,11 @@ internal object NarBubbles {
             if (boxes.size >= 80) break
         }
         return buildList<Box> {
-            for (box in boxes) {
+            for (original in boxes) {
+                val expanded = extend(original, width, height, scale, ::light)
+                val box = if (expanded == original || boxes.any { other -> other !== original &&
+                    other.l < expanded.r && expanded.l < other.r && other.t < expanded.b && expanded.t < other.b
+                }) original else expanded
                 if (minOf(box.w, box.h) >= 6 && none { it.duplicates(box) }) add(box)
                 if (size == 40) break
             }

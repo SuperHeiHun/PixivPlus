@@ -45,6 +45,37 @@ class NarBubblesTest {
         for (y in box.t until box.b) page.fill(color, y * 240 + box.l, y * 240 + box.r)
     }
 
+    @Test fun verticalEllipsesExtendBothEndsButStopAtSolidInk() {
+        val run = Box(60, 100, 76, 144)
+        for (i in 0..2) {
+            fill(Box(67, 96 - 5*i, 69, 98 - 5*i), black)
+            fill(Box(67, 146 + 5*i, 69, 148 + 5*i), black)
+        }
+        assertEquals(listOf(Box(58, 84, 78, 160)), NarBubbles.group(page, 240, 960, listOf(run)))
+        fill(Box(60, 98, 76, 99), black)
+        fill(Box(60, 156, 76, 157), black)
+        assertEquals(listOf(run), NarBubbles.group(page, 240, 960, listOf(run)))
+    }
+
+    @Test fun offsetNarrationStaysSeparateAcrossWideGap() {
+        val runs = listOf(Box(58, 40, 96, 145), Box(42, 173, 80, 272))
+        assertEquals(runs, NarBubbles.group(page, 240, 960, runs))
+    }
+
+    @Test fun changedKanjiRequiresAgreementFromIsolatedColumn() {
+        val box = Box(12, 30, 54, 127)
+        val original = "腕…いっぱい交んじゃって…"
+        val alternate = original.replace('交', '咬')
+        fun check(wide: String, column: String) = NarOcr.confirmColumn(original, box, 960) { part, pad ->
+            if (part == box) { assertEquals(8, pad); wide } else { assertEquals(17, part.w); column }
+        }
+        assertEquals(alternate, check(alternate, "咬んじゃって…"))
+        assertEquals(original, check(alternate, "交んじゃって…"))
+        assertEquals(original, check(alternate.dropLast(1), "咬んじゃって…"))
+        assertEquals(original, check(alternate.replace('腕', '手'), "咬んじゃって…"))
+        assertEquals(original, NarOcr.confirmColumn(original, box, 1920) { _, _ -> error("unexpected inference") })
+    }
+
     @Test fun neighboringColumnsRespectPanelBorders() {
         val lines = listOf(Box(100, 100, 122, 175), Box(129, 102, 150, 181))
         assertEquals(listOf(Box(100, 100, 150, 181)), NarBubbles.group(page, 240, 960, lines))
