@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
 import com.heihun.pixivplus.core.Host
+import com.heihun.pixivplus.adapt.HostUiContract
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.util.ReflectUtil
@@ -36,17 +37,20 @@ class IllustBadgeFeature : ConfigurableFeature("illust_badge", "插画角标", C
     private class Slot(val parent: ViewGroup, val seriesMark: View?, val covered: Boolean)
 
     private val entries = WeakHashMap<View, Entry>()
+    private var contract: HostUiContract? = null
 
     override fun hook(host: Host) {
-        if (host.versionName != "6.192.1") return
-        val illustClass = ReflectUtil.loadClass(host.classLoader,
-            "jp.pxv.android.domain.commonentity.PixivIllust") ?: return
+        val profile = HostUiContract.forHost(host.versionName, host.versionCode) ?: return
+        val illustClass = ReflectUtil.loadClass(host.classLoader, profile.illustClass) ?: return
+        if (listOf(profile.restrictionField, profile.aiField).any {
+                ReflectUtil.findField(illustClass, it)?.type != Int::class.javaPrimitiveType }) return
+        contract = profile
         val thumbnailClass = ReflectUtil.loadClass(host.classLoader,
             "jp.pxv.android.feature.commonlist.view.ThumbnailView")
         val bind = thumbnailClass?.let {
             ReflectUtil.findMethod(it, "d", illustClass, Boolean::class.javaPrimitiveType!!, Int::class.javaObjectType)
         }
-        if (bind == null) {
+        if (bind == null || bind.returnType != Void.TYPE) {
             ModuleLog.w(displayName, "thumbnail bind method not found")
         } else {
             XposedBridge.hookMethod(bind, object : XC_MethodHook() {
@@ -63,10 +67,13 @@ class IllustBadgeFeature : ConfigurableFeature("illust_badge", "插画角标", C
     }
 
     private fun hookRankingCard(host: Host) {
-        val holder = ReflectUtil.loadClass(host.classLoader, "h54") ?: run {
+        val profile = contract ?: return
+        val holder = ReflectUtil.loadClass(host.classLoader, profile.rankingHolder) ?: run {
             ModuleLog.w(displayName, "ranking badge holder not found")
             return
         }
+        if (ReflectUtil.findField(holder, "c")?.type?.name != RANKING_CARD_CLASS ||
+            ReflectUtil.findField(holder, "d")?.type?.name != profile.illustClass) return
         val callback = object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 if (param.hasThrowable()) return
@@ -86,7 +93,7 @@ class IllustBadgeFeature : ConfigurableFeature("illust_badge", "插画角标", C
             }
         }
         for (method in holder.declaredMethods) {
-            if (method.name != "a" || method.parameterCount != 0) continue
+            if (method.name != "a" || method.parameterCount != 0 || method.returnType != Void.TYPE) continue
             try {
                 XposedBridge.hookMethod(method, callback)
                 installed++
@@ -99,9 +106,11 @@ class IllustBadgeFeature : ConfigurableFeature("illust_badge", "插画角标", C
 
     private fun observe(view: View, entity: Any) {
         try {
+            val profile = contract ?: return
+            if (entity.javaClass.name != profile.illustClass) return
             val entry = entries.getOrPut(view) { Entry() }
-            entry.xRestrict = (ReflectUtil.readField(entity, "xRestrict") as? Number)?.toInt() ?: 0
-            entry.illustAiType = (ReflectUtil.readField(entity, "illustAiType") as? Number)?.toInt() ?: 0
+            entry.xRestrict = (ReflectUtil.readField(entity, profile.restrictionField) as? Int) ?: 0
+            entry.illustAiType = (ReflectUtil.readField(entity, profile.aiField) as? Int) ?: 0
             render(view, entry)
         } catch (t: Throwable) {
             ModuleLog.w(displayName, "illust badge update failed", t)
@@ -177,8 +186,10 @@ class IllustBadgeFeature : ConfigurableFeature("illust_badge", "插画角标", C
     }
 
     private fun isCovered(view: View): Boolean {
+        // Unknown hierarchy is not permission to draw above the host's privacy covers.
+        if (view.javaClass.superclass?.name != contract?.coverBase) return true
         for (name in COVER_FIELDS) {
-            val cover = ReflectUtil.readField(view, name) as? View ?: continue
+            val cover = ReflectUtil.readField(view, name) as? View ?: return true
             if (cover.visibility == View.VISIBLE) return true
         }
         return false

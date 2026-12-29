@@ -5,6 +5,7 @@ import android.view.MenuItem
 import android.view.View
 import android.widget.Toast
 import com.heihun.pixivplus.core.Host
+import com.heihun.pixivplus.adapt.HostUiContract
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.net.ApiHooks
@@ -27,6 +28,7 @@ class NetworkReconnectFeature : FeatureModule {
     override val id = "network_reconnect"
     override val displayName = "重连网络"
     private val fragments = WeakHashMap<Any, Unit>()
+    private var contract: HostUiContract? = null
     private val reconnecting = AtomicBoolean(false)
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "plp-reconnect").apply { isDaemon = true } }
 
@@ -35,18 +37,22 @@ class NetworkReconnectFeature : FeatureModule {
     override fun onLanguageChanged(host: Host) { fragments.keys.toList().forEach(::addMenu) }
 
     override fun hook(host: Host) {
-        if (host.versionName != "6.192.1") {
+        val profile = HostUiContract.forHost(host.versionName, host.versionCode)
+        if (profile == null) {
             ModuleLog.w(displayName, "unsupported host; reconnect hook skipped")
             return
         }
+        val clazz = ReflectUtil.loadClass(host.classLoader, profile.detailFragment) ?: return
+        // 签名和字段双校验，避免对其他混淆类猜测调用。
+        val workClass = ReflectUtil.findField(clazz, profile.workField)?.type ?: return
+        if (workClass.name != profile.illustClass) return
+        if (profile.workIdField != null && ReflectUtil.findField(workClass, profile.workIdField)?.type != Long::class.javaPrimitiveType) return
+        val create = ReflectUtil.findMethod(clazz, "onViewCreated", View::class.java, android.os.Bundle::class.java) ?: return
+        val refresh = ReflectUtil.findMethod(clazz, profile.refresh)?.takeIf { it.returnType == Void.TYPE } ?: return
+        if (refresh.declaringClass.name.substringAfterLast('.') != profile.refreshOwner) return
+        contract = profile
         ApiHooks.ensureInstalled(host)
         ForegroundActivityTracker.install(host.application)
-        val clazz = sequenceOf("a44", "defpackage.a44").mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }.firstOrNull() ?: return
-        // 签名和字段双校验，避免对其他混淆类猜测调用。
-        if (ReflectUtil.findField(clazz, "L")?.type?.name != "jp.pxv.android.domain.commonentity.PixivIllust") return
-        val create = ReflectUtil.findMethod(clazz, "onViewCreated", View::class.java, android.os.Bundle::class.java) ?: return
-        val refresh = ReflectUtil.findMethod(clazz, "n")?.takeIf { it.returnType == Void.TYPE } ?: return
-        if (refresh.declaringClass.name.substringAfterLast('.') != "d87") return
         XposedBridge.hookMethod(create, object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 if (param.hasThrowable()) return
@@ -55,21 +61,22 @@ class NetworkReconnectFeature : FeatureModule {
             }
         })
         // 宿主更新详情/菜单时补回条目，避免首次绑定或重建菜单后丢失。
-        ReflectUtil.findMethod(clazz, "B")?.let { update ->
+        ReflectUtil.findMethod(clazz, profile.menuUpdate)?.takeIf { it.returnType == Void.TYPE }?.let { update ->
             XposedBridge.hookMethod(update, object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) { addMenu(param.thisObject) }
             })
         }
-        ModuleLog.i(displayName, "illust detail overflow reconnect hook installed")
+        ModuleLog.i(displayName, "${host.versionName} illust detail overflow reconnect hook installed")
     }
 
     private fun addMenu(fragment: Any) {
         try {
+            val profile = contract ?: return
             val root = ReflectUtil.invoke(fragment, ReflectUtil.findMethod(fragment.javaClass, "getView")) as? View ?: return
             val activity = DetailPagerResolver.activityOf(root.context) ?: return
             if (activity.javaClass.name !in ACTIVITIES) return
             val binding = ReflectUtil.readField(fragment, "I") ?: return
-            val toolbar = ReflectUtil.readField(binding, "o") as? View ?: return
+            val toolbar = ReflectUtil.readField(binding, profile.toolbarField) as? View ?: return
             val menu = MenuHooks.readMenu(toolbar) ?: return
             MenuHooks.ensureItem(menu, ID_RECONNECT, FeatureMenuOrder.RECONNECT, W.RECONNECT_NETWORK())
             val ref = WeakReference(fragment)
@@ -86,7 +93,10 @@ class NetworkReconnectFeature : FeatureModule {
     }
 
     private fun workId(fragment: Any): Long? {
-        val work = ReflectUtil.readField(fragment, "L") ?: return null
+        val profile = contract ?: return null
+        val work = ReflectUtil.readField(fragment, profile.workField) ?: return null
+        if (work.javaClass.name != profile.illustClass) return null
+        profile.workIdField?.let { return ReflectUtil.readField(work, it) as? Long }
         return ReflectUtil.invoke(work, ReflectUtil.findMethod(work.javaClass, "getId")) as? Long
     }
 
@@ -119,7 +129,10 @@ class NetworkReconnectFeature : FeatureModule {
                             screen?.let { toast(it, W.RECONNECT_TARGET_CHANGED()) }
                         } else if (count == 0) toast(screen, W.RECONNECT_UNAVAILABLE())
                         else {
-                            val refresh = ReflectUtil.findMethod(page.javaClass, "n") ?: error("missing refresh")
+                            val profile = contract ?: error("missing contract")
+                            val refresh = ReflectUtil.findMethod(page.javaClass, profile.refresh)
+                                ?.takeIf { it.returnType == Void.TYPE && it.declaringClass.name.substringAfterLast('.') == profile.refreshOwner }
+                                ?: error("missing refresh")
                             refresh.isAccessible = true
                             refresh.invoke(page)
                             // 请求结果仍由宿主呈现，不将开始重试说成网络已恢复。

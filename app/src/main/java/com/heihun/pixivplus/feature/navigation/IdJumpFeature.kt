@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import com.heihun.pixivplus.core.Host
+import com.heihun.pixivplus.adapt.HostUiContract
 import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.util.ForegroundActivityTracker
 import com.heihun.pixivplus.core.util.ReflectUtil
@@ -22,13 +23,13 @@ class IdJumpFeature : FeatureModule {
     override fun onConfigChanged(host: Host) { }
 
     override fun hook(host: Host) {
-        if (host.versionName != "6.192.1") return
+        val contract = HostUiContract.forHost(host.versionName, host.versionCode) ?: return
         val main = ReflectUtil.loadClass(host.classLoader, "jp.pxv.android.MainActivity") ?: return
         val callback = object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 if (param.hasThrowable() || param.thisObject.javaClass != main) return
                 val activity = param.thisObject as? Activity ?: return
-                activity.window.decorView.post { attach(activity) }
+                activity.window.decorView.post { attach(activity, contract) }
             }
         }
         ReflectUtil.findMethod(main, "onCreate", Bundle::class.java)?.let { XposedBridge.hookMethod(it, callback) }
@@ -36,16 +37,16 @@ class IdJumpFeature : FeatureModule {
         ModuleLog.i("IdJump", "main navigation long-press hooks installed")
     }
 
-    private fun attach(activity: Activity) {
+    private fun attach(activity: Activity, contract: HostUiContract) {
         if (activity.isFinishing || activity.isDestroyed) return
         try {
-            val toolbarId = activity.resources.getIdentifier("tool_bar", "id", Host.PACKAGE)
+            val toolbarId = activity.resources.getIdentifier(contract.toolbarResource, "id", Host.PACKAGE)
             if (toolbarId == 0) return
             val toolbar = activity.findViewById<ViewGroup>(toolbarId) ?: return
             if (toolbar.javaClass.name != "com.google.android.material.appbar.MaterialToolbar") return
-            // 6.192.1 Toolbar 的导航按钮字段为 d；绝不按坐标或第一个 ImageButton 猜测。
-            val button = (ReflectUtil.invoke(toolbar, ReflectUtil.findMethod(toolbar.javaClass, "getNavButtonView"))
-                ?: ReflectUtil.readField(toolbar, "d")) as? View ?: return
+            // Both local APKs expose this getter/field; never guess by coordinates or child order.
+            val button = (ReflectUtil.invoke(toolbar, ReflectUtil.findMethod(toolbar.javaClass, contract.navigationGetter))
+                ?: ReflectUtil.readField(toolbar, contract.navigationField)) as? View ?: return
             if (button.parent !== toolbar) return
             val owner = WeakReference(activity)
             button.setOnLongClickListener { view ->
