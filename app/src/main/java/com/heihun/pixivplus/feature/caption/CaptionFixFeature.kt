@@ -46,6 +46,7 @@ class CaptionFixFeature : ConfigurableFeature(
     private var enabled = true
     private var contract: DetailContentHostContract? = null
     private val translatedViews = java.util.WeakHashMap<View, Boolean>()
+    private var captionTraceCount = 0
 
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "plp-caption").apply { isDaemon = true }
@@ -105,6 +106,7 @@ class CaptionFixFeature : ConfigurableFeature(
                         if (param.hasThrowable()) return
                         try {
                             val view = param.thisObject as? View ?: return
+                            traceCaption(view, "binding")
                             if (translatedViews[view] == true) return
                             onIllustBound(param.thisObject as? View, param.args?.firstOrNull())
                         } catch (t: Throwable) {
@@ -139,6 +141,8 @@ class CaptionFixFeature : ConfigurableFeature(
                 if (entity.javaClass.name != caption.illustClass) return
                 val raw = param.args[0] as? String ?: return
                 val translated = caption.renderHasTranslationFlag && param.args.getOrNull(1) == true
+                param.setObjectExtra("plp.caption.rawLength", raw.length)
+                param.setObjectExtra("plp.caption.translated", translated)
                 translatedViews[view] = CaptionRecoveryPolicy.protectsTranslation(translated, raw)
                 if (!enabled) return
                 val id = mapping.workId(entity) ?: return
@@ -153,12 +157,54 @@ class CaptionFixFeature : ConfigurableFeature(
             override fun afterHookedMethod(param: MethodHookParam) {
                 if (param.hasThrowable() || !enabled) return
                 val view = param.thisObject as? View ?: return
+                traceCaption(view, "render", param.getObjectExtra("plp.caption.rawLength") as? Int ?: -1,
+                    param.getObjectExtra("plp.caption.translated") == true)
                 if (translatedViews[view] == true || !captionTextFromView(view).isNullOrBlank()) return
                 val entity = mapping.captionEntity(view) ?: return
                 if (entity.javaClass.name == caption.illustClass) onIllustBound(view, entity)
             }
         })
         ModuleLog.i(displayName, "${Host.versionName} verified empty-caption render fallback installed")
+        ModuleLog.i(displayName, "bounded caption outcome trace installed")
+    }
+
+    /** Temporary outcome diagnostics: no caption contents, credentials or network requests. */
+    private fun traceCaption(view: View, stage: String, rawLength: Int = -1, translated: Boolean = false) {
+        if (!enabled || captionTraceCount >= CaptionTracePolicy.LIMIT) return
+        val mapping = contract ?: return
+        val entity = mapping.captionEntity(view) ?: return
+        if (entity.javaClass.name != mapping.profile.caption.illustClass) return
+        val id = mapping.workId(entity) ?: return
+        logCaptionOutcome(view, id, stage, rawLength, translated)
+        // A later bind or pager reuse must not be reported as the original render's outcome.
+        view.post {
+            if (enabled && mapping.captionEntity(view) === entity && mapping.matches(view, id)) {
+                logCaptionOutcome(view, id, "$stage-post", rawLength, translated)
+            }
+        }
+    }
+
+    private fun logCaptionOutcome(view: View, id: Long, stage: String, rawLength: Int, translated: Boolean) {
+        if (!CaptionTracePolicy.canRecord(captionTraceCount)) return
+        captionTraceCount++
+        try {
+            val text = contract?.captionText(view) as? TextView
+            val chain = ArrayList<String>()
+            var node: View? = text ?: view
+            repeat(CaptionTracePolicy.PARENT_LIMIT) {
+                val current = node ?: return@repeat
+                chain.add("${current.javaClass.simpleName}@${System.identityHashCode(current).toString(16)}:" +
+                    "v${current.visibility},${current.width}x${current.height},a${current.alpha}")
+                node = current.parent as? View
+            }
+            ModuleLog.i(displayName, "caption outcome #$captionTraceCount stage=$stage id=$id " +
+                "view=${System.identityHashCode(view).toString(16)} rawLen=$rawLength translated=$translated " +
+                "protected=${translatedViews[view] == true} textLen=${text?.text?.length ?: -1} " +
+                "blank=${text?.text.isNullOrBlank()} attached=${view.isAttachedToWindow} shown=${text?.isShown} " +
+                "maxLines=${text?.maxLines} chain=${chain.joinToString(">")}")
+        } catch (t: Throwable) {
+            ModuleLog.w(displayName, "caption outcome unavailable: ${t.javaClass.simpleName}")
+        }
     }
 
     /** 同步获取简介（后台线程调用，供预取使用）。 */
@@ -518,6 +564,7 @@ class CaptionFixFeature : ConfigurableFeature(
                 }
                 view.requestLayout()
                 view.invalidate()
+                traceCaption(view, "restore", caption.length)
                 ModuleLog.i(
                     displayName,
                     "restored caption id=$expectedId source=$source " +
