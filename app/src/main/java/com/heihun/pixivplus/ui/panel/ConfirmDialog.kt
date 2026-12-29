@@ -1,7 +1,6 @@
 package com.heihun.pixivplus.ui.panel
 
 import android.app.Activity
-import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -59,23 +58,14 @@ object ConfirmDialog {
             root.addView(messageScroll)
 
             root.addView(UiKit.divider(activity))
-            val footer = LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                setPadding(
-                    UiKit.dp(activity, 16),
-                    UiKit.dp(activity, 8),
-                    UiKit.dp(activity, 16),
-                    UiKit.dp(activity, 12)
-                )
-            }
+            val footer = DialogActionsLayout(activity)
             val cancel = UiKit.textButton(activity, C.CANCEL()).apply {
                 setOnClickListener { UiKit.dismissAnimated(dialog, root) }
             }
             if (auxiliaryLabel != null && onAuxiliary != null) {
                 footer.addView(UiKit.textButton(activity, auxiliaryLabel).apply {
                     setOnClickListener { onAuxiliary() }
-                }, LinearLayout.LayoutParams(0, UiKit.dp(activity, 48), 1f))
+                })
             }
             val confirm = (if (danger) {
                 UiKit.dangerTextButton(activity, confirmLabel)
@@ -87,24 +77,8 @@ object ConfirmDialog {
                     UiKit.dismissAnimated(dialog, root) { onConfirm() }
                 }
             }
-            footer.addView(
-                cancel,
-                LinearLayout.LayoutParams(
-                    if (auxiliaryLabel != null) 0 else ViewGroup.LayoutParams.WRAP_CONTENT,
-                    UiKit.dp(activity, if (auxiliaryLabel != null) 48 else 40),
-                    if (auxiliaryLabel != null) 1f else 0f
-                )
-            )
-            footer.addView(
-                confirm,
-                LinearLayout.LayoutParams(
-                    if (auxiliaryLabel != null) 0 else ViewGroup.LayoutParams.WRAP_CONTENT,
-                    UiKit.dp(activity, if (auxiliaryLabel != null) 48 else 40),
-                    if (auxiliaryLabel != null) 1f else 0f
-                ).apply {
-                    marginStart = UiKit.dp(activity, 8)
-                }
-            )
+            footer.addView(cancel)
+            footer.addView(confirm)
             root.addView(footer)
 
             dialog.setContentView(root)
