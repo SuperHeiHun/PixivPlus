@@ -3,6 +3,7 @@ package com.heihun.pixivplus.ui
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
+import android.content.ComponentName
 import android.os.Bundle
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -11,6 +12,7 @@ import com.heihun.pixivplus.core.i18n.I18n
 import com.heihun.pixivplus.core.i18n.SettingsText as S
 import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.navigation.AuthorBlacklistEntryPolicy as Entry
+import com.heihun.pixivplus.core.navigation.StandaloneHostContract
 import com.heihun.pixivplus.core.util.ForegroundActivityTracker
 import com.heihun.pixivplus.ui.panel.AuthorBlacklistPage
 import de.robv.android.xposed.XC_MethodHook
@@ -71,8 +73,15 @@ class AuthorBlacklistActivity : Activity() {
         private var installed = false
 
         fun install(host: Host) {
-            if (installed || !host.isMainProcess || host.versionName != "6.192.1") return
+            if (installed || !host.isMainProcess || !StandaloneHostContract.supports(host.versionName, host.versionCode)) return
             try {
+                val app = host.application ?: return
+                @Suppress("DEPRECATION")
+                val shell = app.packageManager.getActivityInfo(ComponentName(Entry.HOST, Entry.STUB), 0)
+                check(StandaloneHostContract.acceptsShell(shell.packageName, shell.name, shell.exported,
+                    shell.enabled, shell.launchMode, shell.processName, shell.permission))
+                check(Activity::class.java.isAssignableFrom(Class.forName(Entry.STUB, false, host.classLoader)))
+                ForegroundActivityTracker.install(app)
                 val create = Instrumentation::class.java.getDeclaredMethod("newActivity", ClassLoader::class.java,
                     String::class.java, Intent::class.java)
                 XposedBridge.hookMethod(create, object : XC_MethodHook() {
@@ -90,7 +99,7 @@ class AuthorBlacklistActivity : Activity() {
                     }
                 })
                 installed = true
-                ModuleLog.i("AuthorBlacklist", "standalone activity bridge installed")
+                ModuleLog.i("AuthorBlacklist", "${host.versionName} verified blacklist/image settings activity bridge installed")
             } catch (t: Exception) {
                 ModuleLog.w("AuthorBlacklist", "standalone activity bridge unavailable", t)
             }

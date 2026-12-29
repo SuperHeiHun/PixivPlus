@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.View
-import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.widget.Toast
@@ -32,6 +31,7 @@ import com.heihun.pixivplus.core.task.TaskCancelledException
 import com.heihun.pixivplus.core.util.MenuHooks
 import com.heihun.pixivplus.core.util.FeatureMenuOrder
 import com.heihun.pixivplus.core.util.ReflectUtil
+import com.heihun.pixivplus.core.util.ForegroundActivityTracker
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.panel.ChoiceDialog
@@ -91,8 +91,16 @@ class NovelSaveFeature : ConfigurableFeature(
     private var currentActivity: Activity? = null
 
     private val hookedMethods = Collections.newSetFromMap(ConcurrentHashMap<Method, Boolean>())
+    private var contract: NovelSaveHostContract? = null
 
     override fun hook(host: Host) {
+        val mapping = NovelSaveHostContract.forHost(host.versionName, host.versionCode) ?: return
+        if (!mapping.verify(host.classLoader)) {
+            ModuleLog.w(displayName, "novel reader contract unavailable")
+            return
+        }
+        contract = mapping
+        ForegroundActivityTracker.install(host.application)
         MenuHooks.installClickHook(host, hookedMethods, displayName) { item ->
             when (item.itemId) {
                 ID_SAVE_PDF -> {
@@ -107,7 +115,7 @@ class NovelSaveFeature : ConfigurableFeature(
             }
         }
         hookActivityLifecycle(host)
-        ModuleLog.i(displayName, "novel save hooks installed (enabled=${isEnabled(ConfigStoreRegistry.store)})")
+        ModuleLog.i(displayName, "${host.versionName} verified reader/target novel save hooks installed")
     }
 
     // ------------------------------------------------------------------
@@ -118,15 +126,19 @@ class NovelSaveFeature : ConfigurableFeature(
         override fun run() {
             val activity = currentActivity ?: return
             try {
-                if (isEnabled(ConfigStoreRegistry.store)) {
-                    for (toolbar in MenuHooks.findToolbars(activity.window?.decorView ?: return)) {
-                        val menu = MenuHooks.readMenu(toolbar) ?: continue
+                val toolbar = contract?.toolbar(activity) as? View
+                val menu = toolbar?.let(MenuHooks::readMenu)
+                if (menu != null) {
+                    val enabled = isEnabled(ConfigStoreRegistry.store)
+                    if (enabled) {
                         var changed = MenuHooks.ensureItem(menu, ID_SAVE_PDF, FeatureMenuOrder.SAVE_PDF, W.SAVE_PDF())
                         changed = MenuHooks.ensureItem(menu, ID_SAVE_TXT, FeatureMenuOrder.SAVE_TXT, W.SAVE_TXT()) || changed
                         if (changed) {
                             ModuleLog.i(displayName, "novel save menu added (total=${menu.size()})")
                         }
                     }
+                    menu.findItem(ID_SAVE_PDF)?.isVisible = enabled
+                    menu.findItem(ID_SAVE_TXT)?.isVisible = enabled
                 }
             } catch (t: Throwable) {
                 ModuleLog.w(displayName, "menu injection failed", t)
@@ -172,14 +184,14 @@ class NovelSaveFeature : ConfigurableFeature(
     // ------------------------------------------------------------------
 
     private fun onClick(activity: Activity?, asPdf: Boolean) {
-        if (activity == null) return
+        if (activity == null || !ForegroundActivityTracker.isResumed(activity)) return
         if (!isEnabled(ConfigStoreRegistry.store)) return
         val id = novelId(activity)
         if (id <= 0L) {
             toast(activity, W.NOVEL_ID_MISSING())
             return
         }
-        val webView = findWebView(activity.window?.decorView)
+        val webView = content(activity)
         if (webView == null) {
             toast(activity, W.NOVEL_CONTENT_MISSING())
             return
@@ -190,6 +202,7 @@ class NovelSaveFeature : ConfigurableFeature(
             listOf(W.SAVE_ORIGINAL_TEXT(), W.SAVE_TRANSLATION(Translator.targetOf(ConfigStoreRegistry.store).label)),
             selectedIndex = -1
         ) { selected ->
+            if (!isCurrent(activity, id, webView)) return@show
             val translated = selected == 1
             if (translated && !ConfigStoreRegistry.store.get(ConfigKeys.TRANSLATE_ENABLED)) {
                 toast(activity, W.TRANSLATION_DISABLED())
@@ -204,33 +217,28 @@ class NovelSaveFeature : ConfigurableFeature(
     }
 
     private fun novelId(activity: Activity): Long {
-        return try {
-            activity.intent?.getLongExtra("NOVEL_ID", 0L) ?: 0L
-        } catch (_: Throwable) {
-            0L
-        }
+        return contract?.novelId(activity) ?: 0L
     }
 
-    private fun findWebView(root: View?): WebView? {
-        if (root == null) return null
-        if (root is WebView) return root
-        if (root is ViewGroup) {
-            for (index in 0 until root.childCount) {
-                findWebView(root.getChildAt(index))?.let { return it }
-            }
-        }
-        return null
-    }
+    private fun content(activity: Activity): WebView? = (contract?.content(activity) as? WebView)
+        ?.takeIf { it.isAttachedToWindow && it.isShown }
+
+    private fun isCurrent(activity: Activity, id: Long, webView: WebView): Boolean =
+        activity === currentActivity && !activity.isFinishing && !activity.isDestroyed &&
+            ForegroundActivityTracker.isResumed(activity) && isEnabled(ConfigStoreRegistry.store) &&
+            id > 0 && novelId(activity) == id && content(activity) === webView
 
     private fun extractAndSave(activity: Activity, id: Long, asPdf: Boolean, translated: Boolean) {
-        val webView = findWebView(activity.window?.decorView)
+        val webView = content(activity)
         if (webView == null) {
             toast(activity, W.NOVEL_CONTENT_MISSING())
             return
         }
+        if (!isCurrent(activity, id, webView)) return
         toast(activity, W.READ_NOVEL())
         try {
             webView.evaluateJavascript(NovelExtractor.EXTRACT_SCRIPT) { raw ->
+                if (!isCurrent(activity, id, webView)) return@evaluateJavascript
                 try {
                     val decoded = JSONTokener(raw ?: "null").nextValue()
                     val tokens = when (decoded) {

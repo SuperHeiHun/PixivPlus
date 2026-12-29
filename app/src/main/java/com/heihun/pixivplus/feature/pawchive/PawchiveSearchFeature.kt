@@ -8,6 +8,9 @@ import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.Toast
 import com.heihun.pixivplus.core.Host
+import com.heihun.pixivplus.adapt.HostVersionProfile
+import com.heihun.pixivplus.core.util.EntityReader
+import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.i18n.WorkText as W
 import com.heihun.pixivplus.core.net.AuthorProfileFix
@@ -32,6 +35,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive ‰ΩúËÄÖÊêúÁ¥¢", ConfigKeys.PAWCHIVE_SEARCH_ENABLED) {
     private val fragments = WeakHashMap<Any, Unit>()
     private val pendingProfiles = WeakHashMap<Activity, Unit>()
+    private var profile: HostVersionProfile? = null
+    private var contract: PawchiveHostContract? = null
     private companion object {
         const val ID_PAWCHIVE_SEARCH = 0x00f60001
         val ILLUST_ACTIVITIES = setOf(
@@ -40,7 +45,13 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive ‰
         )
     }
     override fun hook(host: Host) {
-        if (host.versionName != "6.192.1") return
+        profile = HostVersionProfile.forHost(host.versionName, host.versionCode) ?: return
+        contract = PawchiveHostContract.forHost(host.versionName, host.versionCode) ?: return
+        if (contract?.verify(host.classLoader, profile!!) != true) {
+            ModuleLog.w(displayName, "Pawchive host contract unavailable")
+            return
+        }
+        ForegroundActivityTracker.install(host.application)
         hookIllustMenu(host)
         val clazz = ReflectUtil.loadClass(host.classLoader,
             "jp.pxv.android.feature.userprofile.activity.UserProfileActivity") ?: return
@@ -66,15 +77,17 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive ‰
                 if (isEnabled(ConfigStoreRegistry.store)) show(activity)
             }
         })
+        ModuleLog.i(displayName, "${host.versionName} scoped profile/illust Pawchive hooks installed")
     }
 
     override fun onConfigChanged(host: Host) { fragments.keys.toList().forEach(::addIllustMenu) }
     override fun onLanguageChanged(host: Host) { onConfigChanged(host) }
 
     private fun hookIllustMenu(host: Host) {
-        val clazz = sequenceOf("a44", "defpackage.a44")
+        val mapping = profile ?: return
+        val clazz = sequenceOf(mapping.copyId.fragment, "defpackage.${mapping.copyId.fragment}")
             .mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }.firstOrNull() ?: return
-        if (ReflectUtil.findField(clazz, "L")?.type?.name != "jp.pxv.android.domain.commonentity.PixivIllust") return
+        if (ReflectUtil.findField(clazz, mapping.copyId.illustField)?.type?.name != mapping.caption.illustClass) return
         val create = ReflectUtil.findMethod(clazz, "onViewCreated", View::class.java, android.os.Bundle::class.java) ?: return
         val callback = object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
@@ -84,14 +97,16 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive ‰
             }
         }
         XposedBridge.hookMethod(create, callback)
-        ReflectUtil.findMethod(clazz, "B")?.let { XposedBridge.hookMethod(it, callback) }
+        ReflectUtil.findMethod(clazz, mapping.copyId.refreshMethod)?.takeIf { it.returnType == Void.TYPE }
+            ?.let { XposedBridge.hookMethod(it, callback) }
     }
 
     private fun addIllustMenu(fragment: Any) {
         val root = ReflectUtil.invoke(fragment, ReflectUtil.findMethod(fragment.javaClass, "getView")) as? View ?: return
         val activity = DetailPagerResolver.activityOf(root.context) ?: return
         if (activity.javaClass.name !in ILLUST_ACTIVITIES) return
-        val toolbar = ReflectUtil.readField(ReflectUtil.readField(fragment, "I"), "o") as? View ?: return
+        val toolbar = ReflectUtil.readField(ReflectUtil.readField(fragment, "I"), profile?.copyId?.toolbarField ?: return) as? View ?: return
+        if (toolbar.javaClass.name != "com.google.android.material.appbar.MaterialToolbar") return
         val menu = MenuHooks.readMenu(toolbar) ?: return
         MenuHooks.ensureItem(menu, ID_PAWCHIVE_SEARCH, FeatureMenuOrder.PAWCHIVE_SEARCH, W.PAWCHIVE_SEARCH())
         val ref = WeakReference(fragment)
@@ -101,15 +116,15 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive ‰
             setOnMenuItemClickListener {
                 val page = ref.get()
                 val work = page?.let { currentIllust(it, activity) }
-                val user = work?.let { ReflectUtil.readField(it, "user") }
-                val workId = work?.let { ReflectUtil.readField(it, "id") as? Long }
-                if (isEnabled(ConfigStoreRegistry.store) && page != null && workId != null && user != null) {
-                    val captionSources = listOfNotNull(ReflectUtil.readField(work, "caption") as? String) +
+                val user = work?.let(EntityReader::user)
+                val workId = work?.let(::readWorkId)
+                if (isEnabled(ConfigStoreRegistry.store) && page != null && work != null && workId != null && user != null) {
+                    val captionSources = listOfNotNull(EntityReader.caption(work)) +
                         renderedCaptionSources(page, workId)
                     show(activity, user, captionSources) {
                         ref.get()?.let { currentIllust(it, activity) }
-                            ?.takeIf { ReflectUtil.readField(it, "id") == workId }
-                            ?.let { ReflectUtil.readField(it, "user") }
+                            ?.takeIf { readWorkId(it) == workId }
+                            ?.let(EntityReader::user)
                     }
                 } else if (isEnabled(ConfigStoreRegistry.store)) {
                     Toast.makeText(activity, W.PAWCHIVE_USER_UNAVAILABLE(), Toast.LENGTH_LONG).show()
@@ -120,17 +135,18 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive ‰
     }
 
     private fun renderedCaptionSources(fragment: Any, workId: Long): List<String> {
+        val mapping = profile?.caption ?: return emptyList()
         val root = ReflectUtil.invoke(fragment, ReflectUtil.findMethod(fragment.javaClass, "getView")) as? View ?: return emptyList()
         val result = ArrayList<String>()
         fun collect(view: View) {
             if (view.javaClass.name == "jp.pxv.android.feature.component.androidview.DetailCaptionAndTagsView") {
-                val entity = ReflectUtil.readField(view, "f")
-                if (entity?.javaClass?.name != "jp.pxv.android.domain.commonentity.PixivIllust" ||
-                    !PawchiveSearchPolicy.isCurrentIllust(workId, ReflectUtil.readField(entity, "id") as? Long,
+                val entity = ReflectUtil.readField(view, mapping.entity)
+                if (entity == null || entity.javaClass.name != mapping.illustClass ||
+                    !PawchiveSearchPolicy.isCurrentIllust(workId, readWorkId(entity),
                         view.isAttachedToWindow && view.isShown)) return
                 val id = view.resources.getIdentifier("caption_text_view", "id", Host.PACKAGE)
                 val text = (if (id != 0) view.findViewById<TextView>(id) else null)
-                    ?: ReflectUtil.readField(ReflectUtil.readField(view, "e"), "e") as? TextView ?: return
+                    ?: ReflectUtil.readField(ReflectUtil.readField(view, mapping.binding), mapping.text) as? TextView ?: return
                 result.addAll(CaptionLinkifier.currentSources(text))
                 return
             }
@@ -141,24 +157,20 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive ‰
     }
 
     private fun currentIllust(fragment: Any, activity: Activity): Any? {
-        val work = ReflectUtil.readField(fragment, "L") ?: return null
-        if (work.javaClass.name != "jp.pxv.android.domain.commonentity.PixivIllust") return null
-        val id = ReflectUtil.readField(work, "id") as? Long ?: return null
+        val mapping = profile ?: return null
+        val work = ReflectUtil.readField(fragment, mapping.copyId.illustField) ?: return null
+        if (work.javaClass.name != mapping.caption.illustClass) return null
+        val id = readWorkId(work) ?: return null
         val root = ReflectUtil.invoke(fragment, ReflectUtil.findMethod(fragment.javaClass, "getView")) as? View ?: return null
         val visible = ReflectUtil.invoke(fragment, ReflectUtil.findMethod(fragment.javaClass, "getUserVisibleHint")) == true
         return work.takeIf { PawchiveSearchPolicy.isCurrentIllust(id, DetailPagerResolver.currentIllustId(activity),
             visible && root.isAttachedToWindow && root.isShown && ForegroundActivityTracker.isResumed(activity)) }
     }
 
-    private fun currentUser(activity: Activity): Any? {
-        val model = ReflectUtil.invoke(activity, ReflectUtil.findMethod(activity.javaClass, "m")) ?: return null
-        val stateFlow = ReflectUtil.readField(ReflectUtil.readField(model, "v"), "a") ?: return null
-        val state = ReflectUtil.invoke(stateFlow, ReflectUtil.findMethod(stateFlow.javaClass, "getValue")) ?: return null
-        val user = ReflectUtil.readField(state, "a") ?: return null
-        if (user.javaClass.name != "jp.pxv.android.domain.commonentity.PixivUser") return null
-        val id = ReflectUtil.readField(user, "id") as? Long ?: return null
-        return user.takeIf { id > 0 && id == ReflectUtil.readField(activity, "s") }
-    }
+    private fun currentUser(activity: Activity): Any? = contract?.currentUser(activity)
+
+    private fun readWorkId(work: Any): Long? =
+        (ReflectUtil.invoke(work, ReflectUtil.findMethod(work.javaClass, "getId")) as? Long)?.takeIf { it > 0 }
 
     private fun show(activity: Activity) {
         val user = currentUser(activity)
@@ -166,7 +178,7 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive ‰
             Toast.makeText(activity, W.PAWCHIVE_USER_UNAVAILABLE(), Toast.LENGTH_LONG).show()
             return
         }
-        val id = ReflectUtil.readField(user, "id") as? Long ?: return
+        val id = contract?.userId(user) ?: return
         if (pendingProfiles.containsKey(activity)) return
         pendingProfiles[activity] = Unit
         Toast.makeText(activity, W.PAWCHIVE_PROFILE_LOADING(), Toast.LENGTH_SHORT).show()
@@ -178,19 +190,19 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive ‰
             pendingProfiles.remove(page)
             if (page.isFinishing || page.isDestroyed || !ForegroundActivityTracker.isResumed(page) ||
                 !isEnabled(ConfigStoreRegistry.store)) return@load
-            val current = currentUser(page)?.takeIf { ReflectUtil.readField(it, "id") == id } ?: return@load
+            val current = currentUser(page)?.takeIf { contract?.userId(it) == id } ?: return@load
             if (content == null) Toast.makeText(page, W.PAWCHIVE_PROFILE_UNAVAILABLE(), Toast.LENGTH_LONG).show()
             show(page, current, listOfNotNull(content?.bio, content?.bioHtml)) { currentUser(page) }
         }
     }
 
     private fun show(activity: Activity, user: Any, captionSources: List<String>, current: () -> Any?) {
-        if (user.javaClass.name != "jp.pxv.android.domain.commonentity.PixivUser") return
-        val id = ReflectUtil.readField(user, "id")
-        val name = ReflectUtil.readField(user, "name") as? String
-        val sources = listOfNotNull(ReflectUtil.readField(user, "comment") as? String) + captionSources
+        val mapping = contract ?: return
+        val id = mapping.userId(user) ?: return
+        val name = mapping.userName(user)
+        val sources = listOfNotNull(mapping.userComment(user)) + captionSources
         fun valid() = isEnabled(ConfigStoreRegistry.store) && ForegroundActivityTracker.isResumed(activity) &&
-            id is Long && id > 0 && ReflectUtil.readField(current(), "id") == id
+            !activity.isFinishing && !activity.isDestroyed && mapping.userId(current()) == id
         data class Choice(val label: String, val query: String, val service: PawchiveSearchPolicy.Service)
         val choices = ArrayList<Choice>()
         var hasRegistration = false

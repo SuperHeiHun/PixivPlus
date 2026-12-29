@@ -33,7 +33,7 @@ object EntityReader {
         return when (raw.lowercase()) {
             "manga" -> "MANGA"
             "novel" -> "NOVEL"
-            "illust" -> "ILLUST"
+            "illust", "ugoira" -> "ILLUST"
             else -> fallback
         }
     }

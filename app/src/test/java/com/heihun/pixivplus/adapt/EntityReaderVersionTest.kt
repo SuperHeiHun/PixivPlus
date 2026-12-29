@@ -50,6 +50,21 @@ class EntityReaderVersionTest {
         assertTrue(EntityReader.pageImages(bk7()).isEmpty())
     }
 
+    @Test fun currentMangaTypeOverridesStaleCachedIllustClassification() = withHost("6.208.0", 71335) {
+        assertEquals("MANGA", EntityReader.type(bk7(), "ILLUST"))
+        assertEquals("ILLUST", EntityReader.type(bk7().apply { r = "illust" }, "MANGA"))
+    }
+
+    @Test fun animationIsAnIllustrationHistoryEntryAndUnknownTypeUsesFallback() = withHost("6.208.0", 71335) {
+        assertEquals("ILLUST", EntityReader.type(bk7().apply { r = "ugoira" }, "MANGA"))
+        assertEquals("NOVEL", EntityReader.type(bk7().apply { r = "unknown" }, "NOVEL"))
+        assertEquals("NOVEL", EntityReader.type(Any(), "NOVEL"))
+    }
+
+    @Test fun wrongHostCodeNeverUsesNewTypeFieldForHistory() = withHost("6.208.0", 67458) {
+        assertEquals("ILLUST", EntityReader.type(bk7(), "ILLUST"))
+    }
+
     @Test fun legacySemanticFieldsAndGettersRemainAvailable() = withHost("6.192.1", 67458) {
         val work = LegacyWork()
         assertEquals("legacy caption", EntityReader.caption(work))
@@ -71,7 +86,7 @@ private class bk7 {
     val i = 7
     val j = 3
     val l = 2
-    val r = "manga"
+    var r = "manga"
     val s = 120
     val t = 240
     val u = ul7()

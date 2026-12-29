@@ -34,6 +34,7 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
     private val enriched = ConcurrentHashMap<String, Long>()
     private val recorded = ConcurrentHashMap<String, Long>()
     private val detailDepth = java.util.concurrent.atomic.AtomicInteger(0)
+    private val lifecycleInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private companion object {
         const val RECORD_INTERVAL_MS = 30000L
@@ -46,6 +47,7 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
         PayloadProcessor.authorSink = { id, name, account, avatar -> saveAuthorProfile(id, name, account, avatar) }
         ApiHooks.ensureInstalled(host)
         hookDetailActivities(host)
+        hookLifecycle(host)
         hookCurrentWork(host)
         executor.execute { prune() }
         ModuleLog.i(displayName, "history recording ready (${if (PayloadProcessor.historyEnabled) "enabled" else "disabled"})")
@@ -88,6 +90,7 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
         try {
             XposedBridge.hookMethod(method, object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
+                    if (param.hasThrowable() || param.thisObject?.javaClass?.name != className) return
                     if (extraKey == null) return
                     val activity = param.thisObject as? Activity ?: return
                     val id = readLongExtra(activity, extraKey)
@@ -99,11 +102,11 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
         } catch (t: Throwable) {
             ModuleLog.w(displayName, "detail hook failed: $className", t)
         }
-        hookLifecycle(host)
     }
 
     private fun hookLifecycle(host: Host) {
         val app = host.application ?: return
+        if (!lifecycleInstalled.compareAndSet(false, true)) return
         try {
             app.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
                 override fun onActivityCreated(activity: Activity, savedInstanceState: android.os.Bundle?) {}
@@ -127,6 +130,7 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
             })
             ModuleLog.i(displayName, "activity lifecycle tracking enabled")
         } catch (t: Throwable) {
+            lifecycleInstalled.set(false)
             ModuleLog.w(displayName, "lifecycle tracking failed", t)
         }
     }
@@ -148,12 +152,7 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
     private fun recordEntity(entity: Any, id: Long, defaultType: String) {
         if (isPaused()) return
         val work = PayloadProcessor.lookupWork(id)
-        val rawType = ReflectUtil.readField(entity, "type") as? String
-        val type = when {
-            !rawType.isNullOrEmpty() -> normalizeType(rawType)
-            work != null -> work.type
-            else -> normalizeType(defaultType)
-        }
+        val type = EntityReader.type(entity, work?.type ?: normalizeType(defaultType))
         val mapKey = key(type, id)
         val now = System.currentTimeMillis()
         val last = recorded[mapKey]
