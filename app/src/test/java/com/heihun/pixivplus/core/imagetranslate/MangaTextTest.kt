@@ -54,10 +54,10 @@ class MangaTextTest {
 
     @Test fun boundedFailureHasNoResponseText() {
         var calls = 0
-        val error = runCatching { MangaText.openAi(List(4) { "original" }, "") { _, _ ->
+        val error = runCatching { MangaText.openAi(List(8) { "original" }, "") { _, _ ->
             calls++; """[{"id":0,"text":"PRIVATE"},{"id":0,"text":"PRIVATE"}]"""
         } }.exceptionOrNull() as ImageIssue
-        assertEquals(2, calls)
+        assertEquals(3, calls)
         assertEquals(ImageIssue.Mapping.DUPLICATE_ID, error.mapping)
         assertFalse(ImageDiagnostics.technical(error).contains("PRIVATE"))
     }
@@ -94,11 +94,69 @@ class MangaTextTest {
     }
 
     @Test fun retryPromptChangesOnlyForMangaFallback() {
-        fun prompt(format: Format) = JSONObject(OpenAiTranslationPolicy.requestBody("test", "zh-CN", "input", format))
+        val payload = MangaText.request(List(14) { "test" }, "prev")
+        fun prompt(format: Format) = JSONObject(OpenAiTranslationPolicy.requestBody("test", "zh-CN", payload, format))
             .getJSONArray("messages").getJSONObject(0).getString("content")
         assertTrue(prompt(Format.PAGE_LINES).contains("#0:"))
+        assertTrue(prompt(Format.PAGE_LINES).contains("exactly 14 lines"))
+        assertTrue(prompt(Format.PAGE_LINES).contains("#13:"))
         assertTrue(prompt(Format.PAGE_JSON).contains("JSON array"))
         assertFalse(prompt(Format.TEXT).contains("#0:"))
+    }
+
+    @Test fun identicalFifteenthLineNeedsNoExtraRequest() {
+        var calls = 0
+        val expected = List(28) { "译$it" }
+        val actual = MangaText.openAi(expected, "") { _, _ ->
+            calls++
+            if (calls == 1) "[{" else {
+                val rows = List(14) { "#$it: 译${(calls - 2) * 14 + it}" }
+                (rows + rows.last()).joinToString("\n")
+            }
+        }
+        assertEquals(expected, actual)
+        assertEquals(3, calls)
+    }
+
+    @Test fun extraFifteenthLineSplitsOnlyFailedGroupAndKeepsOrder() {
+        for (bad in listOf(setOf(0), setOf(14), setOf(0, 14))) {
+            val sizes = mutableListOf<Int>()
+            val actual = MangaText.openAi(List(28) { "$it" }, "prev") { payload, format ->
+                val page = JSONObject(payload).getJSONArray("page")
+                sizes.add(page.length())
+                val start = page.getJSONObject(0).getString("text").toInt()
+                val valid = (0 until page.length()).reversed().joinToString("\n") { "#$it: 译${start + it}" }
+                when {
+                    format == Format.PAGE_JSON -> "[{"
+                    page.length() == 14 && start in bad -> "$valid\n#14: 多余"
+                    else -> valid
+                }
+            }
+            assertEquals(List(28) { "译$it" }, actual)
+            assertEquals(3 + bad.size * 2, sizes.size)
+            assertEquals(2, sizes.count { it == 14 })
+        }
+    }
+
+    @Test fun conflictingDuplicateCannotBeSilentlyDropped() {
+        var calls = 0
+        val error = runCatching { MangaText.openAi(listOf("a"), "") { _, _ ->
+            calls++; "#0: 甲\n#0: 乙"
+        } }.exceptionOrNull() as ImageIssue
+        assertEquals(ImageIssue.Mapping.WRONG_COUNT, error.mapping)
+        assertEquals(2, calls)
+    }
+
+    @Test fun transportFailureDuringQuarterStopsImmediately() {
+        for (failure in listOf(ImageIssue(ImageIssue.Kind.NETWORK), java.util.concurrent.CancellationException())) {
+            var calls = 0
+            val error = runCatching { MangaText.openAi(List(28) { "a" }, "") { _, _ ->
+                if (++calls == 3) throw failure
+                "#0: 甲"
+            } }.exceptionOrNull()
+            assertSame(failure, error)
+            assertEquals(3, calls)
+        }
     }
 
     @Test fun strictPageMapping() {

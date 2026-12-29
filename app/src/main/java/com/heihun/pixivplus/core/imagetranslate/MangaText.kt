@@ -37,8 +37,12 @@ internal object MangaText {
         }
         if (body.startsWith('#') || body.startsWith('＃')) {
             val rows = JSONArray()
+            val seen = mutableSetOf<String>()
             for (line in body.lineSequence().filterNot { it.isBlank() }) {
-                val match = numbered.matchEntire(line.trim())
+                val row = line.trim()
+                // Only an exact repeated line is redundant. Never discard conflicting translations.
+                if (retry && !seen.add(row)) continue
+                val match = numbered.matchEntire(row)
                     ?: throw ImageIssue(ImageIssue.Kind.RESPONSE, rows.length(), Mapping.INVALID_LINE)
                 rows.put(JSONObject().put("id", match.groupValues[1]).put("text", match.groupValues[2]))
                 if (rows.length() > count) throw ImageIssue(ImageIssue.Kind.TEXT, rows.length(), Mapping.WRONG_COUNT)
@@ -90,11 +94,19 @@ internal object MangaText {
         if (lines.isEmpty()) return emptyList()
         val raw = send(request(lines, previous), Format.PAGE_JSON)
         try { return decode(raw, lines.size) } catch (_: ImageIssue) {
-            val size = (lines.size + 1) / 2
-            return lines.chunked(size).flatMap { part ->
+            // One page, at most two halves and four quarters. Keep successful siblings intact.
+            fun retry(part: List<String>, canSplit: Boolean): List<String> {
                 TaskExecution.check()
-                decode(send(request(part, previous), Format.PAGE_LINES), part.size, retry = true)
+                val reply = send(request(part, previous), Format.PAGE_LINES)
+                TaskExecution.check()
+                return try {
+                    decode(reply, part.size, retry = true)
+                } catch (error: ImageIssue) {
+                    if (!canSplit || part.size == 1) throw error
+                    part.chunked((part.size + 1) / 2).flatMap { retry(it, false) }
+                }
             }
+            return lines.chunked((lines.size + 1) / 2).flatMap { retry(it, true) }
         }
     }
 
