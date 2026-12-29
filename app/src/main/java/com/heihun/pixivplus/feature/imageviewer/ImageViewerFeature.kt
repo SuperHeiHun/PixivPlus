@@ -18,7 +18,7 @@ import de.robv.android.xposed.XposedBridge
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
-/** Verified against the 6.192.1 q17/q94 zoom controller and detail ugoira holder. */
+/** Static zoom and animation contracts are verified separately for each supported APK. */
 class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与动图", ConfigKeys.IMAGE_ZOOM_ENABLED) {
     private data class Zoom(val max: Float, val medium: Float)
     private data class Binding(val model: WeakReference<Any>, var attempted: Boolean = false,
@@ -27,18 +27,23 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
     private val bindings = WeakHashMap<Any, Binding>()
     private val watched = WeakHashMap<View, Boolean>()
     private var nativePreview: NativeUgoiraPreview? = null
+    private lateinit var ugoira: UgoiraHostContract
     private val store get() = ConfigStoreRegistry.store
 
     override fun hook(host: Host) {
         val profile = HostVersionProfile.forHost(host.versionName, host.versionCode) ?: return
         hookZoom(host, profile)
-        if (host.versionName != "6.192.1") return
-        UgoiraCacheHook.hook(host.classLoader)
-        val nativePreview = NativeUgoiraPreview(host.classLoader) { store.get(ConfigKeys.UGOIRA_ZOOM_ENABLED) }
+        ugoira = UgoiraHostContract.forHost(host.versionName, host.versionCode) ?: return
+        if (!ugoira.verify(host.classLoader)) {
+            ModuleLog.w(displayName, "${host.versionName} animation contract unavailable; keeping native behavior")
+            return
+        }
+        UgoiraCacheHook.hook(host.classLoader, ugoira)
+        val nativePreview = NativeUgoiraPreview(host.classLoader, ugoira) { store.get(ConfigKeys.UGOIRA_ZOOM_ENABLED) }
         this.nativePreview = nativePreview
         nativePreview.hook()
-        // wba.b(true) runs before Thread.start on Surface recreation.
-        R.loadClass(host.classLoader, "wba")?.let { renderer ->
+        // The renderer's b(true) runs before Thread.start on Surface recreation.
+        R.loadClass(host.classLoader, ugoira.renderer)?.let { renderer ->
             XposedBridge.hookAllMethods(renderer, "b", object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) = safely {
                     if (param.args.firstOrNull() == true) {
@@ -66,7 +71,7 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
             "jp.pxv.android.feature.illustviewer.detail.DetailUgoiraViewHolder") ?: return
         XposedBridge.hookAllMethods(holder, "bind", object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
-                val model = param.args.firstOrNull() ?: return
+                val model = param.args.firstOrNull()?.takeIf { it.javaClass.name == ugoira.model } ?: return
                 bindings[param.thisObject] = Binding(WeakReference(model))
             }
             override fun afterHookedMethod(param: MethodHookParam) = safely {
@@ -77,7 +82,7 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
                 view.setOnLongClickListener {
                     try {
                         val current = bindings[instance]?.model?.get()
-                        val entity = R.readField(current, "c")
+                        val entity = R.readField(current, ugoira.modelEntity)
                         val id = entity?.let { R.invoke(it, R.findMethod(it.javaClass, "getId")) }
                         if (!store.get(ConfigKeys.UGOIRA_ZOOM_ENABLED) || id != R.readField(view, "g")) false
                         else nativePreview.open(view, entity ?: return@setOnLongClickListener false)
@@ -88,19 +93,20 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
                 }
             }
         })
-        // jc2 variant 1 finishes the preview load and makes the native start button visible.
-        val preview = R.loadClass(host.classLoader, "jc2")
-        if (preview != null) XposedBridge.hookAllMethods(preview, "e", object : XC_MethodHook() {
+        // Native preview completion makes the start button visible; only the old callback is shared.
+        val preview = R.loadClass(host.classLoader, ugoira.previewCallback)
+        if (preview != null) XposedBridge.hookAllMethods(preview, ugoira.previewMethod, object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) = safely {
-                if (R.readField(param.thisObject, "a") != 1) return@safely
-                val instance = R.readField(param.thisObject, "c") ?: return@safely
-                val model = R.readField(param.thisObject, "b") ?: return@safely
+                if (param.hasThrowable()) return@safely
+                if (!ugoira.byteState && R.readField(param.thisObject, "a") != 1) return@safely
+                val instance = R.readField(param.thisObject, ugoira.previewHolder) ?: return@safely
+                val model = R.readField(param.thisObject, ugoira.previewModel) ?: return@safely
                 bindings[instance]?.takeIf { it.model.get() === model }?.ready = true
                 val start = R.readField(instance, "startButton") as? ImageButton ?: return@safely
                 start.post { safely { autoLoad(instance, model, start) } }
             }
         })
-        ModuleLog.i(displayName, "6.192.1 zoom and ugoira hooks installed")
+        ModuleLog.i(displayName, "${host.versionName} native ugoira load/cache/playback/preview hooks installed")
     }
 
     private fun hookZoom(host: Host, profile: HostVersionProfile) {
@@ -199,12 +205,12 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
         val lock = R.readField(view, "f") ?: return
         synchronized(lock) {
             val renderer = R.readField(view, "e") ?: return
-            val state = R.readField(renderer, "a") as? Int ?: return
+            val state = ugoira.state(renderer) ?: return
             if (!foreground && state == 1) {
-                R.findField(renderer.javaClass, "a")?.setInt(renderer, 2)
+                ugoira.setState(renderer, 2)
                 binding.held = true
             } else if (foreground && binding.held) {
-                if (state == 2) R.findField(renderer.javaClass, "a")?.setInt(renderer, 1)
+                if (state == 2) ugoira.setState(renderer, 1)
                 binding.held = false // State 4 remains an explicit user/preview pause.
             }
         }
@@ -224,7 +230,8 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
                 // a54.h is the host's actual artwork order; never instantiate extra Fragments.
                 val works = R.readField(adapter, "h") as? List<*> ?: return false
                 val current = R.invoke(pager, R.findMethod(pager.javaClass, "getCurrentItem")) as? Int ?: return false
-                val entity = R.readField(model, "c") ?: return false
+                if (model.javaClass.name != ugoira.model) return false
+                val entity = R.readField(model, ugoira.modelEntity) ?: return false
                 val id = R.invoke(entity, R.findMethod(entity.javaClass, "getId")) as? Long ?: return false
                 if (id <= 0 || current !in works.indices) return false
                 return (maxOf(0, current - 1)..minOf(works.lastIndex, current + 1)).any { index ->

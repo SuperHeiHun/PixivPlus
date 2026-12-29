@@ -20,8 +20,9 @@ import java.util.UUID
 import java.util.WeakHashMap
 import java.lang.ref.WeakReference
 
-/** 6.192.1 FullScreenImageActivity/r94/s35/q17/q94, verified against local host sources. */
-internal class NativeUgoiraPreview(private val loader: ClassLoader, private val enabled: () -> Boolean) {
+/** Cached animation frames inside the verified host fullscreen pager, without a network cover load. */
+internal class NativeUgoiraPreview(private val loader: ClassLoader, private val contract: UgoiraHostContract,
+    private val enabled: () -> Boolean) {
     private data class Session(
         val id: Long, val cache: Any, val delays: List<Long>, val width: Int, val height: Int,
         val source: WeakReference<View>, val frames: List<*>, val wasPlaying: Boolean,
@@ -41,25 +42,20 @@ internal class NativeUgoiraPreview(private val loader: ClassLoader, private val 
         if (frames.isEmpty() || id <= 0) return false
         val cache = R.readField(source, "d") ?: return false
         val delays = frames.map { (R.readField(it, "b") as? Long) ?: return false }
-        val width = R.readField(entity, "width") as? Int ?: return false
-        val height = R.readField(entity, "height") as? Int ?: return false
+        val width = R.readField(entity, contract.width) as? Int ?: return false
+        val height = R.readField(entity, contract.height) as? Int ?: return false
         if (width <= 0 || height <= 0) return false
         // Copy with the host's data-class copy helper. Never mutate the detail page's entity.
-        val copy = checkNotNull(entity.javaClass.declaredMethods.single { it.name == "a" && it.parameterCount == 4 }
-            .invoke(null, entity, null, false, 72))
+        val copy = contract.copyForPreview(entity, UgoiraPreviewPolicy.url(id), loader)
         val token = UUID.randomUUID().toString()
-        val meta = Class.forName("jp.pxv.android.domain.commonentity.PixivMetaPageUrl", false, loader)
-            .getConstructor(String::class.java).newInstance(UgoiraPreviewPolicy.url(id))
-        field(copy, "metaSinglePage", meta)
-        field(copy, "pageCount", 1)
         if (sessions.values.any { it.source.get() === source }) return false
         val lock = R.readField(source, "f") ?: return false
         val session = synchronized(lock) {
             val renderer = R.readField(source, "e") ?: return false
-            val state = R.readField(renderer, "a") as? Int ?: return false
+            val state = contract.state(renderer) ?: return false
             val next = R.readField(source, "i") as? Int ?: return false
             // State 4 is the host's explicit pause; lifecycle b(false) cannot resume it.
-            field(renderer, "a", 4)
+            contract.setState(renderer, 4)
             Session(id, cache, delays, width, height, WeakReference(source), frames, state == 1,
                 UgoiraPreviewPolicy.frame(next, frames.size))
         }
@@ -81,13 +77,13 @@ internal class NativeUgoiraPreview(private val loader: ClassLoader, private val 
 
     fun hook() {
         // Surface recreation replaces wba. Keep the new renderer paused until the one-shot return.
-        XposedBridge.hookAllMethods(Class.forName("wba", false, loader), "b", object : XC_MethodHook() {
+        XposedBridge.hookAllMethods(Class.forName(contract.renderer, false, loader), "b", object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 if (param.args.firstOrNull() != true) return
                 val source = R.readField(param.thisObject, "f") ?: return
                 if ((sessions.values + returning).none { !it.restored && it.source.get() === source }) return
                 val lock = R.readField(source, "f") ?: return
-                synchronized(lock) { field(param.thisObject, "a", 4) }
+                synchronized(lock) { contract.setState(param.thisObject, 4) }
             }
         })
         // The static-image save action cannot save a cached frame sequence. Keep saving on detail.
@@ -99,7 +95,7 @@ internal class NativeUgoiraPreview(private val loader: ClassLoader, private val 
                 if (id != 0) (param.args[0] as Menu).removeItem(id)
             }
         })
-        val pager = Class.forName("r94", false, loader)
+        val pager = Class.forName(contract.pager, false, loader)
         XposedBridge.hookAllMethods(pager, "instantiateItem", object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 val parent = param.args[0] as? ViewGroup ?: return
@@ -116,13 +112,15 @@ internal class NativeUgoiraPreview(private val loader: ClassLoader, private val 
                 try {
                     val urls = R.readField(param.thisObject, "a") as? List<*>
                     check(UgoiraPreviewPolicy.matches(session.id, param.args[1] as Int, urls))
-                    val page = Class.forName("s35", false, loader).getConstructor(Context::class.java)
+                    val page = Class.forName(contract.page, false, loader).getConstructor(Context::class.java)
                         .newInstance(parent.context) as View
                     val image = page.javaClass.getMethod("getImageView").invoke(page) as ImageView
                     page.javaClass.getMethod("setImageViewTag", Any::class.java).invoke(page, 0)
-                    val zoomType = Class.forName("q17", false, loader)
+                    val zoomType = Class.forName(contract.zoom, false, loader)
                     val zoom = zoomType.constructors.single().newInstance(image)
-                    field(zoom, "p", Class.forName("r63", false, loader).getConstructor(Int::class.javaPrimitiveType).newInstance(25))
+                    val closeType = if (contract.byteState) Byte::class.javaPrimitiveType else Int::class.javaPrimitiveType
+                    val variant: Any = if (contract.byteState) contract.closeVariant.toByte() else contract.closeVariant
+                    field(zoom, "p", Class.forName(contract.closeListener, false, loader).getConstructor(closeType).newInstance(variant))
                     val drawable = UgoiraFrameDrawable(session.width, session.height, session.delays,
                         session.nextFrame, { session.nextFrame = it }, { index ->
                         R.findMethod(session.cache.javaClass, "b", Int::class.javaPrimitiveType!!, Long::class.javaPrimitiveType!!)
@@ -132,8 +130,15 @@ internal class NativeUgoiraPreview(private val loader: ClassLoader, private val 
                     // q94.d divides by the then-zero matrix scale and produces infinite zoom limits.
                     // q17's native onLayoutChange initializes FIT_CENTER once layout has finished.
                     image.setImageDrawable(drawable)
-                    image.javaClass.getMethod("b", android.graphics.drawable.Drawable::class.java)
+                    if (!contract.byteState) image.javaClass.getMethod("b", android.graphics.drawable.Drawable::class.java)
                         .invoke(image, drawable)
+                    else {
+                        val maxWidth = image.javaClass.getMethod("getMaxBitmapWidth").invoke(image) as Int
+                        val maxHeight = image.javaClass.getMethod("getMaxBitmapHeight").invoke(image) as Int
+                        if (maxWidth > 0 && maxHeight > 0 &&
+                            (drawable.intrinsicWidth > maxWidth || drawable.intrinsicHeight > maxHeight))
+                            image.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                    }
                     (R.readField(R.readField(page, "a"), "d") as? View)?.visibility = View.GONE
                     active[owner] = token
                     players[page] = drawable
@@ -205,7 +210,7 @@ internal class NativeUgoiraPreview(private val loader: ClassLoader, private val 
                 if (R.readField(source, "g") != session.id || R.readField(source, "h") !== session.frames) return
                 field(source, "i", UgoiraPreviewPolicy.frame(session.nextFrame, session.frames.size))
                 val renderer = R.readField(source, "e") ?: return
-                field(renderer, "a", if (session.wasPlaying) {
+                contract.setState(renderer, if (session.wasPlaying) {
                     if (source.isShown) 1 else 2
                 } else 4)
             }

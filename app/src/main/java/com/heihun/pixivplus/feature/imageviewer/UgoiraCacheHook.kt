@@ -8,10 +8,10 @@ import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import java.io.File
 
-/** sba is the verified native background download; retain native metadata, masks and UI callback. */
+/** Intercept only the verified native background download; retain metadata, masks and UI callback. */
 internal object UgoiraCacheHook {
-    fun hook(loader: ClassLoader) {
-        val task = R.loadClass(loader, "sba") ?: return
+    fun hook(loader: ClassLoader, contract: UgoiraHostContract) {
+        val task = R.loadClass(loader, contract.downloadTask) ?: return
         XposedBridge.hookAllMethods(task, "doInBackground", object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 run(param.thisObject) { disk, cache, id, url, count, duration, _ ->
