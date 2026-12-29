@@ -8,6 +8,39 @@ import org.junit.Test
 class NarBubblesTest {
     private val black = 0xff000000.toInt()
     private val page = IntArray(240 * 960) { -1 }
+
+    @Test fun shortLeadingColumnCanBeReadBeforeTheBody() {
+        val left = Box(10, 50, 74, 149)
+        val right = Box(79, 39, 98, 77)
+        assertTrue(NarBubbles.lead(left, right, "でも…") { _, _ -> 255 })
+        assertFalse(NarBubbles.lead(left, right, "でも…") { x, _ -> if (x == 76) 0 else 255 })
+        assertFalse(NarBubbles.lead(left, right, "ごめんね") { _, _ -> 255 })
+        assertFalse(NarBubbles.lead(left, right.copy(b = 118), "でも") { _, _ -> 255 })
+        assertFalse(NarBubbles.lead(left, right.copy(t = 5, b = 43), "でも") { _, _ -> 255 })
+    }
+
+    @Test fun adaptiveMarginsScaleWithThePage() {
+        assertEquals(4, NarOcr.padding(40, 120, 960))
+        assertEquals(6, NarOcr.padding(40, 300, 960))
+        assertEquals(6, NarOcr.padding(300, 40, 960))
+        assertEquals(20, NarOcr.padding(100, 260, 960))
+        assertEquals(40, NarOcr.padding(200, 520, 1920))
+    }
+
+    @Test fun normalKanaAndSingleRepeatsAvoidAnotherInference() {
+        for (s in listOf("そうだね", "いっいやいや", "ちょっとっっ!")) {
+            assertEquals(s, NarOcr.refine(s) { error("unexpected retry") })
+        }
+    }
+
+    @Test fun repeatedKanaRetryRejectsTruncationAndUnchangedNoise() {
+        val s = "そんワワケないジャンっっ?"
+        val better = "そんなワケないジャン…っ?"
+        assertEquals(better, NarOcr.refine(s) { better })
+        assertEquals(s, NarOcr.refine(s) { "そんなワケ" })
+        assertEquals(s, NarOcr.refine(s) { s.replace('ワ','ウ') })
+        assertEquals(s, NarOcr.refine(s) { null })
+    }
     private fun fill(box: Box, color: Int) {
         for (y in box.t until box.b) page.fill(color, y * 240 + box.l, y * 240 + box.r)
     }

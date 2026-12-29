@@ -10,6 +10,27 @@ internal object NarBubbles {
     private val Box.area get() = w * h
     private fun Box.cover(other: Box) = Box(minOf(l, other.l), minOf(t, other.t), maxOf(r, other.r), maxOf(b, other.b))
 
+    // Read the short right-hand column separately before joining it to the longer utterance.
+    fun lead(body: Box, right: Box, text: String, light: (Int, Int) -> Int): Boolean {
+        val w = right.w
+        val gap = right.l - body.r
+        val offset = body.t - right.t
+        val top = maxOf(body.t, right.t); val bottom = minOf(body.b, right.b)
+        if (gap !in 1..w || body.w <= 1.5 * w || body.h <= body.w || right.h <= 1.5 * w ||
+            right.h > 3.3 * w || right.h >= .65 * body.h || offset < -.2 * w || offset >= 2 * w ||
+            bottom <= top || text.count(Char::isLetterOrDigit) !in 1..3) return false
+        var sum = 0L
+        for (x in body.r until right.l) {
+            var ink = 0
+            for (y in top until bottom) {
+                val v = light(x, y); sum += v
+                if (v < 155) ink++
+            }
+            if (ink >= .3 * (bottom - top)) return false
+        }
+        return sum > 235L * gap * (bottom - top)
+    }
+
     fun group(pixels: IntArray, width: Int, height: Int, lines: List<Box>): List<Box> {
         require(width * height == pixels.size && minOf(width, height) > 0)
         val gray = ByteArray(pixels.size) { i ->

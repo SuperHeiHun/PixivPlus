@@ -12,6 +12,26 @@ internal data class Region(val box: Rect, val text: String, val confidence: Floa
 internal object ImageOcr {
     private fun Rect.areaBox() = VerticalText.Box(left, top, right, bottom)
 
+    private fun joinLeads(regions: List<Region>, pixels: IntArray, width: Int): List<Region> {
+        val result = regions.toMutableList()
+        for (body in regions) {
+            if (body.effect || body !in result || body.text.count(Char::isLetterOrDigit) < 4) continue
+            val left = body.box.areaBox()
+            val lead = result.singleOrNull { right ->
+                !right.effect && NarBubbles.lead(left, right.box.areaBox(), right.text) { x, y ->
+                    val c = pixels[y * width + x]
+                    ((c ushr 16 and 255) * 3 + (c ushr 8 and 255) * 6 + (c and 255)) / 10
+                }
+            } ?: continue
+            val joined = Rect(body.box).apply { union(lead.box) }
+            if (regions.any { it !== body && it !== lead && Rect.intersects(it.box, joined) }) continue
+            result.remove(lead)
+            result[result.indexOf(body)] = body.copy(box = joined, text = lead.text + body.text,
+                vertical = joined.height() > 1.45 * joined.width())
+        }
+        return result
+    }
+
     private fun supplement(api: TessBaseAPI, bitmap: Bitmap, regions: MutableList<Region>, retry: MutableList<Rect>,
                            detected: List<VerticalText.Box>, vertical: Boolean, extra: List<VerticalText.Box>, art: List<VerticalText.Box>) {
         val lines = detected.filter { (it.h > it.w) == vertical }.toMutableList()
@@ -49,24 +69,25 @@ internal object ImageOcr {
     fun recognize(root: File, bitmap: Bitmap, mode: OcrMode, detector: Boolean, onFallbackFailure: () -> Unit): List<Region> {
         val nar = mode.nar
         val detected = if (detector) PaddleDetector.detect(root, bitmap, mode == OcrMode.NAR) else emptyList()
+        val version = mode.version
         val (extra, art) = run {
             val w = bitmap.width; val h = bitmap.height
             val pixels = IntArray(w * h)
             bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
             val normal = if (mode.version == null) VerticalText.candidates(pixels, w, h) else VerticalText.columns(pixels, w, h)
             val extra = normal.filter { box -> detected.none { it.duplicates(box) } }
-            if (mode == OcrMode.NAR) {
+            if (version == null) {
                 val groups = NarBubbles.group(pixels, w, h, (detected + extra).take(40))
-                groups to ArtText.candidates(pixels, w, h, groups)
-            } else extra to ArtText.candidates(pixels, w, h, detected)
+                val effects = ArtText.candidates(pixels, w, h, groups)
+                val boxes = (groups + effects).take(40).map { Rect(it.l, it.t, it.r, it.b) }
+                TaskExecution.check()
+                val regions = NarOcr.retry(root, bitmap, boxes, groups, effects, groups.size, grouped = true)
+                return joinLeads(regions, pixels, w)
+                    .sortedWith(compareBy<Region> { it.box.top }.thenByDescending { it.box.right })
+            }
+            extra to ArtText.candidates(pixels, w, h, detected)
         }
-        val version = mode.version ?: run {
-            val boxes = (extra + art).take(40).map { Rect(it.l, it.t, it.r, it.b) }
-            TaskExecution.check()
-            return NarOcr.retry(root, bitmap, boxes, extra, art, extra.size, grouped = true)
-                .sortedWith(compareBy<Region> { it.box.top }.thenByDescending { it.box.right })
-        }
-        check(JapaneseModels.verify(root, version))
+        check(JapaneseModels.verify(root, requireNotNull(version)))
         val directory = JapaneseModels.directory(root, version)
         val regions = mutableListOf<Region>()
         val retry = detected.map { Rect(it.l, it.t, it.r, it.b) }.toMutableList()

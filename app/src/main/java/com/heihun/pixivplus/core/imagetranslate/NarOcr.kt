@@ -17,6 +17,41 @@ import kotlin.math.roundToInt
 internal object NarOcr {
     data class Grid(val rows: Int, val cols: Int, val width: Int, val height: Int)
 
+    fun padding(w: Int, h: Int, pageEdge: Int): Int {
+        val short = minOf(w, h)
+        val fraction = when {
+            maxOf(w, h) >= 6 * short -> .15
+            w * 960 >= 90 * pageEdge && h >= 2 * w -> .20
+            else -> .10
+        }
+        return (short * fraction).roundToInt()
+    }
+
+    private val repeatedKana = Regex("([ぁ-んァ-ン])\\1")
+    fun refine(text: String, alternate: () -> String?): String {
+        val repeats = repeatedKana.findAll(text).count()
+        if (repeats < 2) return text
+        val alt = alternate() ?: return text
+        return if (alt.length >= 5 && kotlin.math.abs(alt.length - text.length) <= 1 &&
+            repeatedKana.findAll(alt).count() < repeats && readable(alt, true)) alt else text
+    }
+
+    private fun binary(source: Bitmap, crop: Rect): Bitmap? {
+        val w = crop.width(); val h = crop.height()
+        if (w * h > 512 * 1024) return null
+        val pixels = IntArray(w * h)
+        source.getPixels(pixels, 0, w, crop.left, crop.top, w, h)
+        var white = 0
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val gray = ((c ushr 16 and 255) * 3 + (c ushr 8 and 255) * 6 + (c and 255)) / 10
+            if (gray > 225) white++
+            pixels[i] = if (gray > 100) -1 else 0xff000000.toInt()
+        }
+        if (white * 2 <= pixels.size) return null
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+    }
+
     fun grid(w: Int, h: Int): Grid {
         require(w > 0 && h > 0)
         val scale = (1..324).maxOf { cols -> minOf(cols * 14.0 / w, (324 / cols) * 14.0 / h) }
@@ -83,8 +118,11 @@ internal object NarOcr {
             env.createSession(NarModels.graph.file(root).absolutePath, options).use { session ->
                 candidates.mapIndexedNotNull { index, box ->
                     TaskExecution.check()
+                    val bounds = VerticalText.Box(box.left, box.top, box.right, box.bottom)
+                    val effect = index >= artStart && bounds in art
                     val crop = if (!grouped) box else Rect(box).apply {
-                        val pad = (minOf(width(), height()) * .1).roundToInt()
+                        val pad = if (effect) (minOf(width(), height()) * .1).roundToInt()
+                            else padding(width(), height(), maxOf(source.width, source.height))
                         inset(-pad, -pad)
                         intersect(0, 0, source.width, source.height)
                     }
@@ -94,10 +132,8 @@ internal object NarOcr {
                     fun input(name: String, values: IntArray) {
                         tensors[name] = OnnxTensor.createTensor(env, IntBuffer.wrap(values), longArrayOf(values.size.toLong()))
                     }
-                    try {
-                        val bounds = VerticalText.Box(box.left, box.top, box.right, box.bottom)
-                        val effect = index >= artStart && bounds in art
-                        tensors["P"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(features(source, crop, g, effect)), longArrayOf(count.toLong(), 588))
+                    fun infer(bitmap: Bitmap, rect: Rect): String = try {
+                        tensors["P"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(features(bitmap, rect, g, effect)), longArrayOf(count.toLong(), 588))
                         input("R", IntArray(count) { it / g.cols })
                         input("C", IntArray(count) { it % g.cols })
                         input("H", intArrayOf(g.rows))
@@ -107,12 +143,18 @@ internal object NarOcr {
                             val ids = output.longBuffer?.let { b -> LongArray(b.remaining()).also { b.get(it) } }
                                 ?: output.intBuffer.let { b -> LongArray(b.remaining()) { b.get().toLong() } }
                             require(ids.size == 65)
-                            val text = decode(ids, chars)
-                            val valid = if (effect) ArtText.readable(text) else readable(text, bounds in detected)
-                            val vertical = if (grouped) bounds.h * 1.45 > bounds.w else null
-                            if (valid) Region(box, text, 65f, vertical, effect) else null
+                            decode(ids, chars)
                         }
-                    } finally { tensors.values.forEach { it.close() } }
+                    } finally { tensors.values.forEach { it.close() }; tensors.clear() }
+                    val first = infer(source, crop)
+                    val text = if (!grouped || effect) first else refine(first) {
+                        TaskExecution.check()
+                        val mask = binary(source, crop) ?: return@refine null
+                        try { infer(mask, Rect(0, 0, mask.width, mask.height)) } finally { mask.recycle() }
+                    }
+                    val valid = if (effect) ArtText.readable(text) else readable(text, bounds in detected)
+                    val vertical = if (grouped) bounds.h * 1.45 > bounds.w else null
+                    if (valid) Region(box, text, 65f, vertical, effect) else null
                 }
             }
         }
