@@ -20,8 +20,12 @@ internal class MangaProcessor(private val context: Context, private val store: C
     private val vision = ImageService.vision(store)
     private val visionMode = vision?.let { ImageService.mode(store) }
     private val ai = vision != null || store.get(K.TRANSLATE_PROVIDER) == TranslationProvider.OPENAI_CHAT
-    private val settings = MangaCache.key(store.get(K.TRANSLATE_TARGET), store.get(K.TRANSLATE_PROVIDER),
-        if (ai) store.get(K.TRANSLATE_AI_BASE_URL) else "", if (ai) store.get(K.TRANSLATE_AI_MODEL) else "")
+    private fun settingsKey(): String {
+        val useAi = ImageService.vision(store) != null || store.get(K.TRANSLATE_PROVIDER) == TranslationProvider.OPENAI_CHAT
+        return MangaCache.key(store.get(K.TRANSLATE_TARGET), store.get(K.TRANSLATE_PROVIDER),
+            if (useAi) store.get(K.TRANSLATE_AI_BASE_URL) else "", if (useAi) store.get(K.TRANSLATE_AI_MODEL) else "")
+    }
+    private val settings = settingsKey()
     private val direction = store.get(K.MANGA_DIRECTION)
     private val server = ImageService.activeServer(store)
     private val mode = OcrMode.selected(root, store)
@@ -33,7 +37,8 @@ internal class MangaProcessor(private val context: Context, private val store: C
         detector != DetectorMode.NONE -> "${mode.cacheId}:${detector.cacheId}"
         else -> mode.cacheId
     }
-    fun matchesRecognitionSettings() = server == ImageService.activeServer(store) && vision == ImageService.vision(store) &&
+    fun matchesRecognitionSettings() = settings == settingsKey() && direction == store.get(K.MANGA_DIRECTION) &&
+        server == ImageService.activeServer(store) && vision == ImageService.vision(store) &&
         (server != null || visionMode == VisionMode.DIRECT ||
             (mode == OcrMode.selected(root, store) && detector == DetectorMode.active(root, store)))
 
@@ -49,10 +54,10 @@ internal class MangaProcessor(private val context: Context, private val store: C
 
     fun cachedPage(key: String) = cache.page(key)
 
-    fun process(version: String, previous: String, source: () -> Bitmap): MangaPage {
+    fun process(version: String, previous: String, refresh: Boolean = false, source: () -> Bitmap): MangaPage {
         TaskExecution.check()
         val pageKey = pageKey(version, previous)
-        cache.page(pageKey)?.let { return it }
+        MangaCache.reuse(refresh) { cache.page(pageKey) }?.let { return it }
         val bitmap = ImageFailure.during(W.IMAGE_LOAD_STAGE(), source)
         val w = bitmap.width; val h = bitmap.height
         val blocks = server?.let { ImageFailure.during(W.MANGA_REMOTE()) { ImageService.recognize(store, it, bitmap) } }
@@ -70,17 +75,19 @@ internal class MangaProcessor(private val context: Context, private val store: C
             TaskExecution.check()
             val result = ImageFailure.during(translateStage()) { ImageService.translate(store, requireNotNull(vision), bitmap, original, previous) }
             return ImageFailure.during(W.MANGA_LAYOUT()) { MangaPage.render(bitmap, result, direction) }.also {
-                if (cacheable && result.isNotEmpty()) cache.storePage(pageKey, it)
+                if (cacheable && (refresh || result.isNotEmpty())) cache.storePage(pageKey, it)
             }
         }
-        if (original.isEmpty()) return MangaPage(w, h, emptyList(), "")
+        if (original.isEmpty()) return MangaPage(w, h, emptyList(), "").also {
+            if (refresh && cacheable) cache.storePage(pageKey, it)
+        }
         TaskExecution.check()
         val translation = MangaCache.key(ocr, settings, vision.orEmpty(), if (ai) "dialogue-v2:${previous.takeLast(600)}" else "",
             *original.map { it.text }.toTypedArray())
-        val cached = cache.regions(translation, w, h)?.takeIf { it.size == original.size }
+        val cached = MangaCache.reuse(refresh) { cache.regions(translation, w, h) }?.takeIf { it.size == original.size }
         val translated = cached?.mapIndexed { i, line -> original[i].copy(text = line.text) } ?: ImageFailure.during(translateStage()) {
             if (vision != null) ImageService.translate(store, vision, bitmap, original, previous)
-            else MangaText.translate(store, original, previous, narPage)
+            else MangaText.translate(store, original, previous, narPage, refresh)
         }.also {
             cache.store(translation, w, h, it)
         }

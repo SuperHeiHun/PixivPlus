@@ -7,6 +7,18 @@ import org.junit.Test
 class MangaResultsTest {
     private fun page(text: String) = MangaPage(100, 100, emptyList(), text)
 
+    @Test fun replacingCurrentPageKeepsOtherPagesAndAcceptsEmptyRefresh() {
+        val results = MangaResults()
+        results.record(0, "first", page("old"))
+        results.record(1, "second", page("other"))
+        val previous = results.get(0)
+        val other = results.get(1)
+        results.record(0, "first", page(""))
+        assertNotSame(previous, results.get(0))
+        assertTrue(results.get(0)!!.empty)
+        assertSame(other, results.get(1))
+    }
+
     @Test fun reusingDrawableOrViewDoesNotReuseAnotherPageBinding() {
         val image = Any()
         val drawable = Any()

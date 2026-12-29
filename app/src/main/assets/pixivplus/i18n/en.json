@@ -634,6 +634,8 @@
     "work.translate_caption": "Translate caption",
     "work.image_translate": "Translate image",
     "work.manga_tools": "Manga translation and export",
+    "work.manga_retranslate": "Retranslate current page",
+    "work.manga_retranslate_confirm": "Skip this page's translation and rendered-image caches and translate again with the current settings. Available local OCR and other pages are kept. Vision or custom services will upload the image again under existing authorization and may incur data or API charges. Failure or cancellation does not explicitly delete old caches. Continue?",
     "work.manga_start": "Translate as I read this work",
     "work.manga_stop": "Stop continuous translation",
     "work.manga_all": "Translate all images",

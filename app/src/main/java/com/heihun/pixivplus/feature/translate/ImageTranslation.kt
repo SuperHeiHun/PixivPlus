@@ -246,18 +246,18 @@ internal object ImageTranslation {
         submit(activity, image, active)
     }
 
-    private fun submit(activity: Activity, image: ImageView, active: MangaSession) {
+    private fun submit(activity: Activity, image: ImageView, active: MangaSession, refresh: Boolean = false) {
         val drawable = image.drawable ?: return message(activity, W.IMAGE_NOT_READY())
         val bitmap = bitmapOf(drawable)?.bitmap ?: return message(activity, W.IMAGE_NOT_READY())
         val index = active.requested
         cancelPage()
         attempted = PageBinding(image, drawable, index)
-        val handle = TaskManager.begin(TaskKind.TRANSLATE, W.IMAGE_TRANSLATE())
+        val handle = TaskManager.begin(TaskKind.TRANSLATE, if (refresh) W.MANGA_RETRANSLATE() else W.IMAGE_TRANSLATE())
         task = handle
         pending = drawable
         dialogs.progress(activity, handle, isCurrent = { task === handle }, cancel = ::clear)
         executor.execute {
-            val result = runCatching { handle.execute { active.page(index) { bitmap } } }
+            val result = runCatching { handle.execute { active.page(index, refresh) { bitmap } } }
             activity.runOnUiThread {
                 if (task !== handle) return@runOnUiThread
                 dialogs.dismiss()
@@ -269,7 +269,7 @@ internal object ImageTranslation {
                 val page = result.getOrNull() ?: return@runOnUiThread dialogs.failure(activity,
                     result.exceptionOrNull()!!, index + 1, active.work.urls.size, handle.record.title) {
                     if (session === active && task == null && current(activity)?.drawable === drawable &&
-                        source(activity, image) == active.work.copy(index = index)) click(activity)
+                        source(activity, image) == active.work.copy(index = index)) submit(activity, image, active, refresh)
                 }
                 if (page.tiles.isEmpty()) message(activity, W.IMAGE_NO_TEXT())
                 else layer = ImageTranslationLayer(image, drawable, page)
@@ -306,6 +306,16 @@ internal object ImageTranslation {
             background?.let { TaskManager.cancel(it.record.id) }
         }
         if (task == null) {
+            actions[W.MANGA_RETRANSLATE()] = {
+                ConfirmDialog.show(activity, W.MANGA_RETRANSLATE(), W.MANGA_RETRANSLATE_CONFIRM()) {
+                    if (!activity.isFinishing && !activity.isDestroyed && enabled() && session === active &&
+                        task == null && current(activity) === image && image.drawable === drawable &&
+                        source(activity, image) == work) {
+                        val latest = reader(activity, work)
+                        submit(activity, image, latest, refresh = true)
+                    }
+                }
+            }
             if (!ImageService.direct(ConfigStoreRegistry.store) && ImageService.activeServer(ConfigStoreRegistry.store) == null) actions[W.OCR_MODE()] = {
                 OcrSettingsDialog.choose(activity, true) {
                     if (session === active && current(activity)?.drawable === drawable && task == null) {

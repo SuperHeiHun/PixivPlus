@@ -17,6 +17,8 @@ internal class MangaCache(private val dir: File) {
         const val TTL = 7L * 24 * 60 * 60 * 1000
         const val LIMIT = 256L * 1024 * 1024
         private val lock = Any()
+        /** Refresh only the requested derived entry; never delete OCR or unrelated pages. */
+        fun <T> reuse(refresh: Boolean, read: () -> T?): T? = if (refresh) null else read()
         fun key(vararg fields: String): String {
             val bytes = fields.joinToString("") { "${it.length}:$it" }.toByteArray()
             return MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }

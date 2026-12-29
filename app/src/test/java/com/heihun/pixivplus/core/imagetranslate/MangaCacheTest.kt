@@ -9,6 +9,18 @@ import org.junit.rules.TemporaryFolder
 class MangaCacheTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun refreshSkipsDerivedCacheWithoutReadingOrDeletingOriginal() {
+        val root = temp.newFolder()
+        val original = root.resolve("ocr").apply { writeText("original") }
+        var reads = 0
+        assertNull(MangaCache.reuse(true) { reads++; "old translation" })
+        assertEquals(0, reads)
+        assertEquals("original", original.readText())
+        assertEquals("old translation", MangaCache.reuse(false) { reads++; "old translation" })
+        assertEquals(1, reads)
+        assertNull(MangaCache.reuse<String>(false) { null })
+    }
+
     @Test fun expiryAndBudgetKeepNewestCompleteFiles() {
         val root = temp.newFolder()
         val now = System.currentTimeMillis()

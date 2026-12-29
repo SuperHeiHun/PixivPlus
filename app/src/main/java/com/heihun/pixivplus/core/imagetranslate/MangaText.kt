@@ -147,7 +147,8 @@ internal object MangaText {
         }
     }
 
-    fun translate(store: ConfigStore, regions: List<Region>, previous: String = "", narPage: Boolean = false): List<Region> {
+    fun translate(store: ConfigStore, regions: List<Region>, previous: String = "", narPage: Boolean = false,
+                  refresh: Boolean = false): List<Region> {
         if (regions.isEmpty()) return emptyList()
         val lines = if (store.get(ConfigKeys.TRANSLATE_PROVIDER) == TranslationProvider.OPENAI_CHAT) {
             openAi(regions.map { it.text }, previous) { payload, format ->
@@ -155,7 +156,7 @@ internal object MangaText {
             }
         } else if (narPage) google(store, regions.map { it.text }) else regions.mapIndexed { i, region ->
             TaskExecution.progress(W.TRANSLATING(), i + 1, regions.size)
-            val result = Translator.translate(store, region.text)
+            val result = Translator.translate(store, region.text, refresh = refresh)
             result.text?.takeIf { it.isNotBlank() } ?: failed(result.error)
         }
         return regions.mapIndexed { i, region -> region.copy(text = lines[i]) }

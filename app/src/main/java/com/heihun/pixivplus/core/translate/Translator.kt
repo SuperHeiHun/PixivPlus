@@ -76,6 +76,7 @@ object Translator {
     fun translate(
         store: ConfigStore,
         text: String,
+        refresh: Boolean = false,
         onProgress: ((done: Int, total: Int) -> Unit)? = null
     ): Result {
         if (text.isBlank()) return Result("", null)
@@ -84,7 +85,7 @@ object Translator {
         val builder = StringBuilder()
         for ((index, chunk) in chunks.withIndex()) {
             onProgress?.invoke(index, chunks.size)
-            val result = translateChunk(store, chunk)
+            val result = translateChunk(store, chunk, refresh)
             if (result.text == null) {
                 return Result(null, result.error ?: lastError ?: W.TRANSLATION_REQUEST_FAILED())
             }
@@ -98,7 +99,7 @@ object Translator {
      * 翻译单块文本（不做切分，调用方自行保证不超过 [MAX_CHUNK_CHARS]），结果带内存缓存。
      * 供小说翻译等需要按结构行自行分块的调用方使用。
      */
-    fun translateChunk(store: ConfigStore, text: String): Result {
+    fun translateChunk(store: ConfigStore, text: String, refresh: Boolean = false): Result {
         com.heihun.pixivplus.core.task.TaskExecution.check()
         if (text.isBlank()) return Result("", null)
         val target = targetOf(store)
@@ -107,7 +108,7 @@ object Translator {
             "${store.get(ConfigKeys.TRANSLATE_AI_BASE_URL)}:${store.get(ConfigKeys.TRANSLATE_AI_MODEL)}"
         } else provider
         val key = cacheKey(providerKey, target.code, text)
-        cache[key]?.let { return Result(it, null) }
+        if (!refresh) cache[key]?.let { return Result(it, null) }
         lastError = null
         val translated = if (provider == TranslationProvider.OPENAI_CHAT) {
             requestOpenAiChunk(store, target.code, text)

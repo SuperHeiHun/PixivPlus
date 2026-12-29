@@ -36,13 +36,13 @@ internal class MangaSession(private val context: Context, val work: MangaSource)
 
     fun canPrefetch() = automatic && requested + 1 < work.urls.size && store.get(K.MANGA_PREFETCH) && wifi()
 
-    fun page(index: Int, bitmap: (() -> Bitmap)? = null): MangaPage {
+    fun page(index: Int, refresh: Boolean = false, bitmap: (() -> Bitmap)? = null): MangaPage {
         TaskExecution.check()
         check(store.get(K.IMAGE_TRANSLATE_HOLD) || store.get(K.IMAGE_TRANSLATE_MENU))
         processing = index
         val url = work.urls[index]
         val contextText = dialogue.before(index)
-        val page = processor.process(url, contextText) {
+        val page = processor.process(url, contextText, refresh) {
             if (bitmap != null) processor.sample(bitmap()) else processor.download(url)
         }
         dialogue.completed(index, contextText, page.text)
@@ -74,7 +74,7 @@ internal class MangaSession(private val context: Context, val work: MangaSource)
                 TaskExecution.progress("${W.MANGA_ALL()} $number/${work.urls.size}", number, work.urls.size)
                 var bitmap: Bitmap? = null
                 fun original(): Bitmap = bitmap ?: processor.download(work.urls[index]).also { bitmap = it }
-                val result = page(index, if (save) ::original else null)
+                val result = page(index, bitmap = if (save) ::original else null)
                 if (result.tiles.isEmpty()) empty++
                 if (index == requested) display(index, result)
                 if (output != null && folder != null) {

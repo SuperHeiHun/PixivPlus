@@ -28,6 +28,8 @@ internal object WorkText {
     val TRANSLATE_CAPTION = Text("work.translate_caption")
     val IMAGE_TRANSLATE = Text("work.image_translate")
     val MANGA_TOOLS = Text("work.manga_tools")
+    val MANGA_RETRANSLATE = Text("work.manga_retranslate")
+    val MANGA_RETRANSLATE_CONFIRM = Text("work.manga_retranslate_confirm")
     val MANGA_REMOTE = Text("work.manga_remote")
     val MANGA_REMOTE_ERROR = Text("work.manga_remote_error")
     val MANGA_VISION = Text("work.manga_vision")

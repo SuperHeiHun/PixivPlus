@@ -634,6 +634,8 @@
     "work.translate_caption": "翻译简介",
     "work.image_translate": "翻译图片",
     "work.manga_tools": "漫画翻译与保存",
+    "work.manga_retranslate": "重新翻译当前页",
+    "work.manga_retranslate_confirm": "将跳过当前页的译文和译图缓存，使用当前翻译设置重新翻译并嵌字，保留可用的本机 OCR 缓存，不清除其他页面。视觉或自建服务会按已有授权再次上传图片，可能产生流量和接口费用。失败或取消不会主动清除旧缓存。继续吗？",
     "work.manga_start": "连续翻译当前作品",
     "work.manga_stop": "停止连续翻译",
     "work.manga_all": "翻译全部图片",
