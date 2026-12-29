@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.heihun.pixivplus.adapt.HostVersionProfile
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.config.CaptionPreviewLines
@@ -39,11 +40,18 @@ class CaptionCollapseFeature : ConfigurableFeature(
     }
 
     private val entries = WeakHashMap<View, Entry>()
+    private var profile: HostVersionProfile? = null
 
     override fun hook(host: Host) {
-        if (host.versionName != "6.192.1") return
+        val mapping = HostVersionProfile.forHost(host.versionName, host.versionCode) ?: return
         val clazz = ReflectUtil.loadClass(host.classLoader,
             "jp.pxv.android.feature.component.androidview.DetailCaptionAndTagsView") ?: return
+        val renderParameters = if (mapping.caption.renderHasTranslationFlag)
+            arrayOf(String::class.java, Boolean::class.javaPrimitiveType!!) else arrayOf(String::class.java)
+        val render = ReflectUtil.findMethod(clazz, mapping.caption.render, *renderParameters)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return
+        if (ReflectUtil.findField(clazz, mapping.caption.entity) == null) return
+        profile = mapping
         val callback = object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 if (param.hasThrowable()) return
@@ -53,7 +61,13 @@ class CaptionCollapseFeature : ConfigurableFeature(
                 }
             }
         }
-        ReflectUtil.findMethod(clazz, "c", String::class.java)?.let { XposedBridge.hookMethod(it, callback) }
+        XposedBridge.hookMethod(render, callback)
+        for (binding in mapping.workBindings.filter { it.owner == clazz.name }) {
+            clazz.declaredMethods.singleOrNull {
+                it.name == binding.method && it.returnType == Void.TYPE &&
+                    it.parameterTypes.map { type -> type.name } == binding.parameters
+            }?.let { XposedBridge.hookMethod(it, callback) }
+        }
         for (name in listOf("setIllust", "setNovel")) {
             clazz.declaredMethods.filter { it.name == name && it.parameterCount == 1 }
                 .forEach { XposedBridge.hookMethod(it, callback) }
@@ -66,7 +80,9 @@ class CaptionCollapseFeature : ConfigurableFeature(
         val entry = entries[owner] ?: run {
             val id = owner.resources.getIdentifier("caption_text_view", "id", Host.PACKAGE)
             val text = (if (id != 0) owner.findViewById<TextView>(id) else null)
-                ?: ReflectUtil.readField(ReflectUtil.readField(owner, "e"), "e") as? TextView ?: return
+                ?: profile?.caption?.let { mapping ->
+                    ReflectUtil.readField(ReflectUtil.readField(owner, mapping.binding), mapping.text) as? TextView
+                } ?: return
             val created = Entry(text)
             entries[owner] = created
             val ref = WeakReference(owner)
@@ -87,8 +103,17 @@ class CaptionCollapseFeature : ConfigurableFeature(
         schedule(owner, entry)
     }
 
-    private fun isIllust(owner: View) = ReflectUtil.readField(owner, "f")?.javaClass?.name ==
-        "jp.pxv.android.domain.commonentity.PixivIllust"
+    private fun entity(owner: View): Any? = profile?.caption?.let { ReflectUtil.readField(owner, it.entity) }
+
+    private fun isIllust(owner: View): Boolean {
+        val expected = profile?.caption?.illustClass ?: return false
+        return entity(owner)?.javaClass?.name == expected
+    }
+
+    private fun workId(owner: View): Long? {
+        val entity = entity(owner) ?: return null
+        return ReflectUtil.invoke(entity, ReflectUtil.findMethod(entity.javaClass, "getId")) as? Long
+    }
 
     private fun schedule(owner: View, entry: Entry) {
         if (entry.queued) return
@@ -110,8 +135,7 @@ class CaptionCollapseFeature : ConfigurableFeature(
         val text = entry.text.get() ?: return
         val enabled = isEnabled(ConfigStoreRegistry.store)
         val illust = isIllust(owner)
-        val entity = ReflectUtil.readField(owner, "f")
-        val id = ReflectUtil.readField(entity, "id") as? Long
+        val id = workId(owner)
         entry.policy.bind(id, text.text.toString())
         if (!enabled || !illust) {
             entry.policy.collapse()
@@ -167,8 +191,7 @@ class CaptionCollapseFeature : ConfigurableFeature(
             setOnClickListener {
                 val page = ref.get() ?: return@setOnClickListener
                 val currentText = entry.text.get() ?: return@setOnClickListener
-                entry.policy.bind(ReflectUtil.readField(ReflectUtil.readField(page, "f"), "id") as? Long,
-                    currentText.text.toString())
+                entry.policy.bind(workId(page), currentText.text.toString())
                 if (!isEnabled(ConfigStoreRegistry.store) || !isIllust(page)) {
                     restore(entry)
                     return@setOnClickListener

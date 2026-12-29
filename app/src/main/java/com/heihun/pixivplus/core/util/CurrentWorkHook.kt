@@ -1,6 +1,7 @@
 package com.heihun.pixivplus.core.util
 
 import android.view.View
+import com.heihun.pixivplus.adapt.HostVersionProfile
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.log.ModuleLog
 import de.robv.android.xposed.XC_MethodHook
@@ -14,8 +15,6 @@ object CurrentWorkHook {
 
     const val DETAIL_BASE_ACTIVITY_CLASS = "defpackage.xd0"
 
-    private val DETAIL_BASE_ACTIVITY_CLASSES = listOf("xd0", DETAIL_BASE_ACTIVITY_CLASS)
-
     private val listeners = CopyOnWriteArrayList<(Any, Long, String) -> Unit>()
 
     private val hooked = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
@@ -25,8 +24,40 @@ object CurrentWorkHook {
         displayName: String,
         listener: (entity: Any, id: Long, type: String) -> Unit
     ): Int {
+        val profile = HostVersionProfile.forHost(host.versionName, host.versionCode) ?: return 0
         listeners.add(listener)
-        return hookCaptionViews(host, displayName) + hookPageSelection(host, displayName)
+        val bindings = if (profile.workBindings.isEmpty()) hookCaptionViews(host, displayName)
+            else hookVersionedBindings(host, displayName, profile)
+        return bindings + hookPageSelection(host, displayName, profile)
+    }
+
+    private fun hookVersionedBindings(host: Host, displayName: String, profile: HostVersionProfile): Int {
+        var count = 0
+        for (binding in profile.workBindings) {
+            val owner = ReflectUtil.loadClass(host.classLoader, binding.owner) ?: continue
+            val method = owner.declaredMethods.singleOrNull {
+                it.name == binding.method && it.returnType == Void.TYPE &&
+                    it.parameterTypes.map { type -> type.name } == binding.parameters
+            } ?: continue
+            val key = "${binding.owner}#${binding.method}@${host.versionCode}"
+            if (hooked.putIfAbsent(key, true) != null) continue
+            try {
+                XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (param.hasThrowable()) return
+                        val entity = param.args.firstOrNull() ?: return
+                        val id = idOf(entity) ?: return
+                        if (binding.workType == "ILLUST" && !isVisibleWork(param.thisObject, id)) return
+                        notifyListeners(displayName, entity, id, binding.workType)
+                    }
+                })
+                count++
+            } catch (t: Throwable) {
+                hooked.remove(key)
+                ModuleLog.w(displayName, "current work binding hook failed: ${binding.method}", t)
+            }
+        }
+        return count
     }
 
     private fun hookCaptionViews(host: Host, displayName: String): Int {
@@ -64,8 +95,8 @@ object CurrentWorkHook {
         return count
     }
 
-    private fun hookPageSelection(host: Host, displayName: String): Int {
-        val clazz = DETAIL_BASE_ACTIVITY_CLASSES
+    private fun hookPageSelection(host: Host, displayName: String, profile: HostVersionProfile): Int {
+        val clazz = listOf(profile.detailBase, "defpackage.${profile.detailBase}")
             .asSequence()
             .mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }
             .firstOrNull()
@@ -105,13 +136,7 @@ object CurrentWorkHook {
     }
 
     private fun itemAt(activity: Any, index: Int): Any? {
-        val adapter = ReflectUtil.readField(activity, "D") ?: return null
-        val method = ReflectUtil.findMethod(
-            adapter.javaClass,
-            "d",
-            Int::class.javaPrimitiveType ?: return null
-        ) ?: return null
-        return ReflectUtil.invoke(adapter, method, index)
+        return DetailPagerResolver.itemAt(activity, index)
     }
 
     private fun idOf(entity: Any): Long? {

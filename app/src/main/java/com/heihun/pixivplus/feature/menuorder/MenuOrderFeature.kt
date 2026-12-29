@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Menu
 import android.view.MenuItem
+import com.heihun.pixivplus.adapt.HostVersionProfile
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.log.ModuleLog
@@ -16,32 +17,35 @@ import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import java.util.WeakHashMap
 
-/** 6.192.1 qh5.f owns yh5 items; p(true) invalidates visible/action caches before presenters update. */
+/** Versioned native menu contracts; item identity and action slots remain untouched. */
 class MenuOrderFeature : ConfigurableFeature("menu_order", "右上菜单自定义排序", ConfigKeys.MENU_ORDER_ENABLED) {
     private class State {
         val original = LinkedHashMap<String, Int>()
     }
     private val tracked = WeakHashMap<Any, State>()
     private val main = Handler(Looper.getMainLooper())
+    private var profile: HostVersionProfile? = null
 
     override fun hook(host: Host) {
-        if (host.versionName != "6.192.1") return
-        val type = R.loadClass(host.classLoader, "qh5") ?: return
+        val mapping = HostVersionProfile.forHost(host.versionName, host.versionCode) ?: return
+        val type = R.loadClass(host.classLoader, mapping.menuClass) ?: return
         if (!Menu::class.java.isAssignableFrom(type) || R.findField(type, "f")?.type != java.util.ArrayList::class.java) return
-        // p covers additions/removals, visibility changes and menu rebuilds, including late module items.
-        for (name in listOf("p", "l")) {
-            val method = if (name == "p") R.findMethod(type, name, Boolean::class.javaPrimitiveType!!) else R.findMethod(type, name)
-            if (method == null) continue
+        val changed = R.findMethod(type, mapping.menuChanged, Boolean::class.javaPrimitiveType!!)
+            ?.takeIf { it.returnType == Void.TYPE } ?: return
+        val visible = R.findMethod(type, mapping.visibleItems)
+            ?.takeIf { it.returnType == java.util.ArrayList::class.java } ?: return
+        profile = mapping
+        for (method in listOf(changed, visible)) {
             XposedBridge.hookMethod(method, object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     if (Looper.myLooper() != Looper.getMainLooper()) return
                     try {
-                        if (apply(param.thisObject) && name == "p") param.args[0] = true
+                        if (apply(param.thisObject) && method == changed) param.args[0] = true
                     } catch (t: Throwable) { ModuleLog.w(displayName, "menu ordering skipped", t) }
                 }
             })
         }
-        ModuleLog.i(displayName, "6.192.1 native menu ordering hooks installed")
+        ModuleLog.i(displayName, "${host.versionName} native menu ordering hooks installed")
     }
 
     private fun apply(target: Any): Boolean {
@@ -79,7 +83,7 @@ class MenuOrderFeature : ConfigurableFeature("menu_order", "右上菜单自定�
         @Suppress("UNCHECKED_CAST")
         val list = raw as MutableList<MenuItem>
         ordered.forEachIndexed { index, item -> list[index] = item }
-        // l() rebuilds its visible cache from f; p() will also invalidate the action cache.
+        // Rebuild visible items from f and invalidate the action cache for either verified version.
         R.findField(target.javaClass, "h")?.apply { isAccessible = true }?.setBoolean(target, true)
         R.findField(target.javaClass, "k")?.apply { isAccessible = true }?.setBoolean(target, true)
         return true
@@ -89,8 +93,9 @@ class MenuOrderFeature : ConfigurableFeature("menu_order", "右上菜单自定�
         main.post {
             tracked.keys.toList().forEach { menu ->
                 try {
-                    // p performs the reorder in its before hook, then refreshes native presenters.
-                    val notify = R.findMethod(menu.javaClass, "p", Boolean::class.javaPrimitiveType!!) ?: return@forEach
+                    // The versioned change callback reorders before refreshing native presenters.
+                    val notify = R.findMethod(menu.javaClass, profile?.menuChanged ?: return@forEach,
+                        Boolean::class.javaPrimitiveType!!) ?: return@forEach
                     notify.isAccessible = true
                     notify.invoke(menu, true)
                 } catch (t: Throwable) { ModuleLog.w(displayName, "refresh menu ordering failed", t) }

@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.ImageButton
+import com.heihun.pixivplus.adapt.HostVersionProfile
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.log.ModuleLog
@@ -29,6 +30,8 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
     private val store get() = ConfigStoreRegistry.store
 
     override fun hook(host: Host) {
+        val profile = HostVersionProfile.forHost(host.versionName, host.versionCode) ?: return
+        hookZoom(host, profile)
         if (host.versionName != "6.192.1") return
         UgoiraCacheHook.hook(host.classLoader)
         val nativePreview = NativeUgoiraPreview(host.classLoader) { store.get(ConfigKeys.UGOIRA_ZOOM_ENABLED) }
@@ -59,24 +62,6 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
                 }
             })
         }
-        val controller = R.loadClass(host.classLoader, "q17")
-        if (controller != null) {
-            XposedBridge.hookAllConstructors(controller, object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    captureZoom(param.thisObject)
-                }
-            })
-        }
-        val loaded = R.loadClass(host.classLoader, "q94")
-        if (loaded != null) XposedBridge.hookAllMethods(loaded, "d", object : XC_MethodHook() {
-            override fun beforeHookedMethod(param: MethodHookParam) {
-                val zoom = R.readField(param.thisObject, "f") ?: return
-                restoreZoom(zoom)
-            }
-            override fun afterHookedMethod(param: MethodHookParam) {
-                if (!param.hasThrowable()) R.readField(param.thisObject, "f")?.let(::captureZoom)
-            }
-        })
         val holder = R.loadClass(host.classLoader,
             "jp.pxv.android.feature.illustviewer.detail.DetailUgoiraViewHolder") ?: return
         XposedBridge.hookAllMethods(holder, "bind", object : XC_MethodHook() {
@@ -116,6 +101,31 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
             }
         })
         ModuleLog.i(displayName, "6.192.1 zoom and ugoira hooks installed")
+    }
+
+    private fun hookZoom(host: Host, profile: HostVersionProfile) {
+        val controller = R.loadClass(host.classLoader, profile.zoomController) ?: return
+        if (listOf("c", "d", "e").any { R.findField(controller, it)?.type != Float::class.javaPrimitiveType }) return
+        val loaded = R.loadClass(host.classLoader, profile.imageLoaded) ?: return
+        if (R.findField(loaded, "f")?.type != controller) return
+        val callback = loaded.declaredMethods.singleOrNull {
+            it.name == profile.imageLoadedMethod && it.parameterCount == 2 &&
+                it.parameterTypes[0] == Any::class.java && it.returnType == Void.TYPE
+        } ?: return
+        XposedBridge.hookAllConstructors(controller, object : XC_MethodHook() {
+            override fun afterHookedMethod(param: MethodHookParam) {
+                if (!param.hasThrowable()) safely { captureZoom(param.thisObject) }
+            }
+        })
+        XposedBridge.hookMethod(callback, object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) = safely {
+                R.readField(param.thisObject, "f")?.let(::restoreZoom)
+            }
+            override fun afterHookedMethod(param: MethodHookParam) = safely {
+                if (!param.hasThrowable()) R.readField(param.thisObject, "f")?.let(::captureZoom)
+            }
+        })
+        ModuleLog.i(displayName, "${host.versionName} image zoom hooks installed")
     }
 
     private fun watchVisibility(holder: Any) {

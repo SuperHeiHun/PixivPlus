@@ -11,6 +11,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.widget.Toast
+import com.heihun.pixivplus.adapt.HostVersionProfile
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.i18n.WorkText as W
@@ -33,9 +34,10 @@ class CopyIdFeature : ConfigurableFeature("copy_id", "菜单复制 ID", ConfigKe
     private val activities = Collections.synchronizedMap(WeakHashMap<Activity, Unit>())
     private val fragments = Collections.synchronizedMap(WeakHashMap<Any, Unit>())
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var profile: HostVersionProfile? = null
 
     override fun hook(host: Host) {
-        if (host.versionName != "6.192.1") return
+        profile = HostVersionProfile.forHost(host.versionName, host.versionCode) ?: return
         hookAuthor(host)
         hookNovel(host)
         hookIllust(host)
@@ -90,12 +92,13 @@ class CopyIdFeature : ConfigurableFeature("copy_id", "菜单复制 ID", ConfigKe
     }
 
     private fun hookIllust(host: Host) {
-        val clazz = sequenceOf("a44", "defpackage.a44")
+        val mapping = profile ?: return
+        val clazz = sequenceOf(mapping.copyId.fragment, "defpackage.${mapping.copyId.fragment}")
             .mapNotNull { ReflectUtil.loadClass(host.classLoader, it) }.firstOrNull() ?: run {
                 ModuleLog.w(displayName, "illust detail fragment not found, copy id illust hook skipped")
                 return
             }
-        if (ReflectUtil.findField(clazz, "L")?.type?.name != PIXIV_ILLUST_CLASS) return
+        if (ReflectUtil.findField(clazz, mapping.copyId.illustField)?.type?.name != mapping.caption.illustClass) return
         val create = ReflectUtil.findMethod(clazz, "onViewCreated", View::class.java, Bundle::class.java)
         if (create == null) {
             ModuleLog.w(displayName, "illust detail onViewCreated not found")
@@ -111,7 +114,8 @@ class CopyIdFeature : ConfigurableFeature("copy_id", "菜单复制 ID", ConfigKe
         }
         try {
             XposedBridge.hookMethod(create, callback)
-            ReflectUtil.findMethod(clazz, "B")?.let { XposedBridge.hookMethod(it, callback) }
+            ReflectUtil.findMethod(clazz, mapping.copyId.refreshMethod)?.takeIf { it.returnType == Void.TYPE }
+                ?.let { XposedBridge.hookMethod(it, callback) }
         } catch (t: Throwable) {
             ModuleLog.w(displayName, "copy id illust hook failed", t)
         }
@@ -122,7 +126,9 @@ class CopyIdFeature : ConfigurableFeature("copy_id", "菜单复制 ID", ConfigKe
             val root = ReflectUtil.invoke(fragment, ReflectUtil.findMethod(fragment.javaClass, "getView")) as? View ?: return
             val activity = DetailPagerResolver.activityOf(root.context) ?: return
             if (activity.javaClass.name !in ILLUST_ACTIVITIES) return
-            val toolbar = ReflectUtil.readField(ReflectUtil.readField(fragment, "I"), "o") as? View ?: return
+            val toolbarField = profile?.copyId?.toolbarField ?: return
+            val toolbar = ReflectUtil.readField(ReflectUtil.readField(fragment, "I"), toolbarField) as? View ?: return
+            if (toolbar.javaClass.name != "com.google.android.material.appbar.MaterialToolbar") return
             val menu = MenuHooks.readMenu(toolbar) ?: return
             val ref = WeakReference(fragment)
             syncMenu(menu) { ref.get()?.let(::copyIllust) }
@@ -167,22 +173,31 @@ class CopyIdFeature : ConfigurableFeature("copy_id", "菜单复制 ID", ConfigKe
     }
 
     private fun authorId(activity: Activity): Long? {
-        val target = (ReflectUtil.readField(activity, "s") as? Number)?.toLong()
+        val mapping = profile?.copyId ?: return null
+        val target = (ReflectUtil.readField(activity, mapping.authorTarget) as? Number)?.toLong()
         val loaded = run {
+            if (mapping.authorFromAdapter) {
+                val adapter = ReflectUtil.readField(activity, "o") ?: return@run null
+                if (adapter.javaClass.name != "c9b") return@run null
+                val user = ReflectUtil.readField(adapter, "u") ?: return@run null
+                if (user.javaClass.name != mapping.userClass) return@run null
+                return@run (ReflectUtil.readField(user, "a") as? Number)?.toLong()
+            }
             val model = ReflectUtil.invoke(activity, ReflectUtil.findMethod(activity.javaClass, "m")) ?: return@run null
             val stateFlow = ReflectUtil.readField(ReflectUtil.readField(model, "v"), "a") ?: return@run null
             val state = ReflectUtil.invoke(stateFlow, ReflectUtil.findMethod(stateFlow.javaClass, "getValue")) ?: return@run null
             val user = ReflectUtil.readField(state, "a") ?: return@run null
-            if (user.javaClass.name != PIXIV_USER_CLASS) return@run null
+            if (user.javaClass.name != mapping.userClass) return@run null
             (ReflectUtil.readField(user, "id") as? Number)?.toLong()
         }
         return CopyIdPolicy.resolveId(target, loaded)
     }
 
     private fun novelId(activity: Activity): Long? {
-        val target = (ReflectUtil.readField(activity, "q") as? Number)?.toLong()
+        val targetField = profile?.copyId?.novelTarget ?: return null
+        val target = (ReflectUtil.readField(activity, targetField) as? Number)?.toLong()
         val loaded = ReflectUtil.readField(activity, "r")
-            ?.takeIf { it.javaClass.name == PIXIV_NOVEL_CLASS }
+            ?.takeIf { it.javaClass.name == profile?.copyId?.novelClass }
             ?.let(::workId)
         return CopyIdPolicy.resolveId(target, loaded)
     }
@@ -190,8 +205,9 @@ class CopyIdFeature : ConfigurableFeature("copy_id", "菜单复制 ID", ConfigKe
     private fun copyIllust(fragment: Any) {
         val root = ReflectUtil.invoke(fragment, ReflectUtil.findMethod(fragment.javaClass, "getView")) as? View ?: return
         val activity = DetailPagerResolver.activityOf(root.context) ?: return
-        val work = ReflectUtil.readField(fragment, "L") ?: return
-        if (work.javaClass.name != PIXIV_ILLUST_CLASS) return
+        val mapping = profile ?: return
+        val work = ReflectUtil.readField(fragment, mapping.copyId.illustField) ?: return
+        if (work.javaClass.name != mapping.caption.illustClass) return
         copyId(activity, CopyIdPolicy.validId(workId(work)))
     }
 
@@ -229,9 +245,6 @@ class CopyIdFeature : ConfigurableFeature("copy_id", "菜单复制 ID", ConfigKe
         const val ID_COPY_ID = 0x00f70001
         const val PROFILE_ACTIVITY = "jp.pxv.android.feature.userprofile.activity.UserProfileActivity"
         const val NOVEL_ACTIVITY = "jp.pxv.android.feature.novelviewer.noveltext.NovelTextActivity"
-        const val PIXIV_USER_CLASS = "jp.pxv.android.domain.commonentity.PixivUser"
-        const val PIXIV_ILLUST_CLASS = "jp.pxv.android.domain.commonentity.PixivIllust"
-        const val PIXIV_NOVEL_CLASS = "jp.pxv.android.domain.commonentity.PixivNovel"
         val ILLUST_ACTIVITIES = setOf(
             "jp.pxv.android.feature.illustviewer.detail.IllustDetailSingleActivity",
             "jp.pxv.android.feature.illustviewer.detail.IllustDetailPagerActivity"
