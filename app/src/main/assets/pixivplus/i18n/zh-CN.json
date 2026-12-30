@@ -485,6 +485,8 @@
     "settings.novel_save_toggle": "在小说阅读页菜单中提供保存为 PDF / TXT",
     "settings.novel_storage": "默认保存到 Download/PixivPlus，可另选目录或恢复默认。Android 10 及以上通过 MediaStore 保存，无需首次选择目录；Android 8–9 使用默认目录需要 Pixiv 存储权限。正文读取自已加载的阅读页，PDF 插图按需下载，沿用模块代理。",
     "settings.open_github": "打开 GitHub 仓库",
+    "settings.telegram_channel": "Telegram 频道",
+    "settings.open_telegram_channel": "打开 Telegram 频道",
     "settings.original_formats": "原图 / ZIP / GIF",
     "settings.other_section": "其他",
     "settings.premium": "本地 Premium 覆盖",

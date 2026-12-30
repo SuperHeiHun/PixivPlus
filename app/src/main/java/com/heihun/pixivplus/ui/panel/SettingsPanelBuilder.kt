@@ -642,6 +642,11 @@ object SettingsPanelBuilder {
                 openUrl(activity, "https://github.com/SuperHeiHun/PixivPlus")
             }
         )
+        card.addView(UiKit.divider(activity, 16, 16))
+        card.addView(UiKit.infoRow(activity, S.TELEGRAM_CHANNEL(), "https://t.me/HeiHun_Sub"))
+        card.addView(UiKit.buttonRow(activity, S.OPEN_TELEGRAM_CHANNEL()) {
+            openUrl(activity, "https://t.me/HeiHun_Sub")
+        })
         body.addView(card)
         body.addView(
             UiKit.paragraph(

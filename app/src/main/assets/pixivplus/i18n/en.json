@@ -485,6 +485,8 @@
     "settings.novel_save_toggle": "Add PDF and TXT export to the novel reader menu",
     "settings.novel_storage": "Files default to Download/PixivPlus. You can choose another folder or restore the default. Android 10 and later uses MediaStore without a folder picker. On Android 8–9, Pixiv needs storage access for the default folder. Text comes from the loaded reader; PDF images use the module proxy.",
     "settings.open_github": "Open GitHub repository",
+    "settings.telegram_channel": "Telegram channel",
+    "settings.open_telegram_channel": "Open Telegram channel",
     "settings.original_formats": "Original images / ZIP / GIF",
     "settings.other_section": "Other",
     "settings.premium": "Local Premium override",

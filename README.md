@@ -3,6 +3,7 @@
 面向 Pixiv Android 客户端的 LSPosed / Xposed 模块，提供本地过滤、浏览历史、作品保存与界面增强功能。
 
 Telegram 频道：<https://t.me/HeiHun_Sub>
+也可在模块「关于」页查看并打开频道链接。
 
 ## 版本兼容
 

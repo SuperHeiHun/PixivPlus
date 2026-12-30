@@ -209,6 +209,8 @@ internal object SettingsText {
     val BACKUP_LOCATION_HINT = Text("settings.backup_location_hint")
     val GITHUB = Text("settings.github")
     val OPEN_GITHUB = Text("settings.open_github")
+    val TELEGRAM_CHANNEL = Text("settings.telegram_channel")
+    val OPEN_TELEGRAM_CHANNEL = Text("settings.open_telegram_channel")
     val ABOUT_PREMIUM = Text("settings.about_premium")
     val NO_BROWSER = Text("settings.no_browser")
 
