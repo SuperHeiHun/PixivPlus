@@ -252,12 +252,14 @@ object DiagnosticsPanel {
         return if (Host.isMainProcess) P.MAIN_PROCESS(process) else P.CHILD_PROCESS(process)
     }
 
-    /** 关于与诊断共用源码指纹和构建日期；兼容旧 APK 的数字时间戳。 */
+    /** 关于与诊断共用固定 UTC+8 构建日期；旧数字时间戳也不跟随手机时区。 */
     fun moduleBuildLabel(): String {
         return try {
             val raw = com.heihun.pixivplus.BuildConfig.BUILD_FINGERPRINT
             val ts = raw.toLongOrNull() ?: return "$raw\n${com.heihun.pixivplus.BuildConfig.BUILD_DATE}"
-            val time = I18n.dateTime(ts)
+            val time = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HH:mm:ss", java.util.Locale.ROOT)
+                .withZone(java.time.ZoneOffset.ofHours(8))
+                .format(java.time.Instant.ofEpochMilli(ts))
             "$time ($raw)"
         } catch (_: Throwable) {
             C.UNKNOWN()

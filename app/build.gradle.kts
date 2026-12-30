@@ -1,6 +1,7 @@
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.time.LocalDateTime
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import com.android.build.api.instrumentation.InstrumentationScope
@@ -57,8 +58,9 @@ val sourceFingerprint = providers.provider {
     "src-" + digest.digest().take(12).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
 
-// 同一次构建的 Debug/Release 使用相同日期，使用 24 小时制 HH。
-val buildDate = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH:mm:ss", Locale.ROOT))
+// 构建日期始终使用固定 UTC+8，不依赖构建机默认时区；保留 24 小时制 HH。
+val buildDate = LocalDateTime.now(ZoneOffset.ofHours(8))
+    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH:mm:ss", Locale.ROOT))
 
 android {
     namespace = "com.heihun.pixivplus"
