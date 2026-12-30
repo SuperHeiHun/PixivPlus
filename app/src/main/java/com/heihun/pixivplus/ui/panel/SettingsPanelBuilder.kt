@@ -82,12 +82,12 @@ object SettingsPanelBuilder {
             // 不再先跳模块主页；普通入口保持「返回 → 回主页」的既有行为。
             val deepLinked = initialScreen != Screen.MAIN
             var current = Screen.MAIN
-            // 记住各页滚动位置：从二级页返回主页时恢复，不再跳回顶部。
-            val scrollPositions = HashMap<Screen, Int>()
+            // 仅主页记住本次面板会话的滚动位置；二级页重新进入时从顶部开始。
+            var mainScrollY = 0
             val slimTabs = SlimTabState()
             var activeScroll: ScrollView? = null
             fun showScreen(screen: Screen, fromBack: Boolean = false) {
-                activeScroll?.let { view -> scrollPositions[current] = view.scrollY }
+                if (current == Screen.MAIN) activeScroll?.let { view -> mainScrollY = view.scrollY }
                 val goingBack = fromBack || (current != Screen.MAIN && screen == Screen.MAIN)
                 current = screen
                 renderScreen(
@@ -102,7 +102,7 @@ object SettingsPanelBuilder {
                         if (deepLinked) dialog.dismiss()
                         else showScreen(Screen.MAIN, fromBack = true)
                     },
-                    scrollPositions[screen] ?: 0,
+                    if (screen == Screen.MAIN) mainScrollY else 0,
                     { activeScroll = it }
                 )
             }
@@ -139,7 +139,7 @@ object SettingsPanelBuilder {
             dialog.setOnDismissListener {
                 I18n.removeListener(onLanguageChanged)
                 activity.application.unregisterActivityLifecycleCallbacks(lifecycle)
-                scrollPositions.clear()
+                activeScroll = null
             }
             showScreen(initialScreen)
             ModuleLog.i(TAG, "panel shown (initial=${initialScreen.name})")

@@ -55,6 +55,8 @@ Telegram 频道：<https://t.me/HeiHun_Sub>
 
 作品默认保存到公共 `Download/PixivPlus`；日志默认导出到 `/sdcard/Download/pixivplus/log`。两者都可单独选择其他目录，日志不会持续自动落盘。
 
+模块设置仅主页在当前面板会话内记住滚动位置，从二级页返回时恢复；其他页面重新进入均从顶部开始，“界面精简”切换标签也不恢复历史滚动位置。关闭模块面板后不保留主页滚动位置。
+
 ## 架构
 
 项目为 Kotlin Android 单模块应用，通过 Xposed 在 Pixiv 进程中运行。

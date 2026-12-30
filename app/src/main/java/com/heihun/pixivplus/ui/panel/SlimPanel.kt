@@ -46,7 +46,6 @@ internal object SlimPanel {
         var generation = 0
         fun render() {
             val tab = state.selected
-            val restoreY = state.scrollY(tab)
             val token = ++generation
             body.removeAllViews()
             scroll.scrollTo(0, 0)
@@ -64,7 +63,7 @@ internal object SlimPanel {
                 SlimTab.MY_PAGE -> MyPageSlimPanel.build(activity, body)
             }
             scroll.post {
-                if (generation == token && state.selected == tab && scroll.isAttachedToWindow) scroll.scrollTo(0, restoreY)
+                if (generation == token && state.selected == tab && scroll.isAttachedToWindow) scroll.scrollTo(0, 0)
             }
         }
         val labels = linkedMapOf(SlimTab.DRAWER to S.TAB_DRAWER, SlimTab.BOTTOM to S.TAB_BOTTOM, SlimTab.MY_PAGE to S.TAB_MY_PAGE)
@@ -74,7 +73,7 @@ internal object SlimPanel {
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(UiKit.dp(activity, 8), 0, UiKit.dp(activity, 8), 0)
                 contentDescription = label()
-                setOnClickListener { if (state.select(tab, scroll.scrollY)) render() }
+                setOnClickListener { if (state.select(tab, 0)) render() }
             }
             buttons[tab] = button
             tabs.addView(button, LinearLayout.LayoutParams(0, UiKit.dp(activity, 52), 1f).apply {
@@ -85,7 +84,6 @@ internal object SlimPanel {
         scroll.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = Unit
             override fun onViewDetachedFromWindow(v: View) {
-                state.remember(state.selected, scroll.scrollY)
                 generation++
             }
         })
