@@ -364,8 +364,22 @@ object SettingsPanelBuilder {
         addRow(card, UiKit.switchRow(activity, S.PAWCHIVE_SEARCH(), S.PAWCHIVE_SEARCH_HINT(),
             configValue(ConfigKeys.PAWCHIVE_SEARCH_ENABLED)
         ) { checked -> putConfig(ConfigKeys.PAWCHIVE_SEARCH_ENABLED, checked) })
+        val badgePositionSupported = Host.versionName == "6.208.0" && Host.versionCode == 71335L
+        fun badgePositionLabel() = S.ILLUST_BADGE_POSITION() + " · " +
+            (if (configText(ConfigKeys.ILLUST_BADGE_POSITION) == "bottom") S.ILLUST_BADGE_BOTTOM_LEFT()
+                else S.ILLUST_BADGE_TOP_LEFT()) + " ›"
         addRow(card, UiKit.switchRow(activity, S.ILLUST_BADGE(), S.ILLUST_BADGE_HINT(),
-            configValue(ConfigKeys.ILLUST_BADGE_ENABLED)
+            configValue(ConfigKeys.ILLUST_BADGE_ENABLED),
+            actionLabel = if (badgePositionSupported) badgePositionLabel() else null,
+            onAction = { entry ->
+                if (badgePositionSupported) ChoiceDialog.show(activity, S.ILLUST_BADGE_POSITION(),
+                    listOf(S.ILLUST_BADGE_TOP_LEFT(), S.ILLUST_BADGE_BOTTOM_LEFT()),
+                    if (configText(ConfigKeys.ILLUST_BADGE_POSITION) == "bottom") 1 else 0,
+                    S.ILLUST_BADGE_POSITION_HINT()) { index ->
+                    putConfig(ConfigKeys.ILLUST_BADGE_POSITION, if (index == 1) "bottom" else "top")
+                    entry.text = badgePositionLabel()
+                }
+            }
         ) { checked -> putConfig(ConfigKeys.ILLUST_BADGE_ENABLED, checked) })
         addRow(card, UiKit.switchRow(activity, S.MENU_ORDER(), S.MENU_ORDER_HINT(),
             configValue(ConfigKeys.MENU_ORDER_ENABLED), actionLabel = S.MENU_ORDER_CONFIG() + " ›",

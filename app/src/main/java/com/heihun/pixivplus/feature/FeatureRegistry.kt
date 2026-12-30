@@ -73,6 +73,7 @@ object FeatureRegistry {
         watchedKeys.add(ConfigKeys.EXTERNAL_LINK_CONFIRM_ENABLED)
         watchedKeys.add(ConfigKeys.PAWCHIVE_SEARCH_ENABLED)
         watchedKeys.add(ConfigKeys.ILLUST_BADGE_ENABLED)
+        watchedKeys.add(ConfigKeys.ILLUST_BADGE_POSITION)
         watchedKeys.add(ConfigKeys.COPY_ID_ENABLED)
         watchedKeys.add(ConfigKeys.MENU_ORDER_ENABLED)
         watchedKeys.add(ConfigKeys.MENU_ORDER_ILLUST)

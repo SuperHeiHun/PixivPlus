@@ -25,19 +25,21 @@ import de.robv.android.xposed.XposedBridge
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
-/** 在插画缩略图左上角叠加 WEB 风格 R-18/R-18G/AI 角标；角标位于宿主遮罩下层。 */
+/** 在插画缩略图叠加 WEB 风格 R-18/R-18G/AI 角标；角标位于宿主遮罩下层。 */
 class IllustBadgeFeature : ConfigurableFeature("illust_badge", "插画角标", ConfigKeys.ILLUST_BADGE_ENABLED) {
 
     private class Entry {
         var xRestrict = 0
         var illustAiType = 0
         var badge: WeakReference<LinearLayout>? = null
+        var seriesPlacement: SeriesMarkPlacement? = null
     }
 
     private class Slot(val parent: ViewGroup, val seriesMark: View?, val covered: Boolean)
 
     private val entries = WeakHashMap<View, Entry>()
     private var contract: HostUiContract? = null
+    private var customPosition = false
 
     override fun hook(host: Host) {
         val profile = HostUiContract.forHost(host.versionName, host.versionCode) ?: return
@@ -45,6 +47,7 @@ class IllustBadgeFeature : ConfigurableFeature("illust_badge", "插画角标", C
         if (listOf(profile.restrictionField, profile.aiField).any {
                 ReflectUtil.findField(illustClass, it)?.type != Int::class.javaPrimitiveType }) return
         contract = profile
+        customPosition = host.versionName == "6.208.0" && host.versionCode == 71335L
         val thumbnailClass = ReflectUtil.loadClass(host.classLoader,
             "jp.pxv.android.feature.commonlist.view.ThumbnailView")
         val bind = thumbnailClass?.let {
@@ -137,11 +140,13 @@ class IllustBadgeFeature : ConfigurableFeature("illust_badge", "插画角标", C
         val ai = IllustBadgePolicy.isAiGenerated(entry.illustAiType)
         if (!enabled || (restricted == null && !ai)) {
             entry.badge?.get()?.visibility = View.GONE
+            restoreSeries(entry)
             return
         }
         val slot = resolveSlot(view)
         if (slot == null || slot.covered) {
             entry.badge?.get()?.visibility = View.GONE
+            restoreSeries(entry)
             return
         }
         val context = view.context ?: return
@@ -166,8 +171,43 @@ class IllustBadgeFeature : ConfigurableFeature("illust_badge", "插画角标", C
             it.visibility = if (ai) View.VISIBLE else View.GONE
             if (ai) it.background = badgeBackground(context, COLOR_AI)
         }
-        applyPosition(badge, slot.parent, slot.seriesMark)
+        if (customPosition) applyCorner(badge, slot, entry)
+        else applyPosition(badge, slot.parent, slot.seriesMark)
         badge.visibility = View.VISIBLE
+    }
+
+    private fun restoreSeries(entry: Entry) {
+        entry.seriesPlacement?.restore()
+        entry.seriesPlacement = null
+    }
+
+    private fun applyCorner(badge: LinearLayout, slot: Slot, entry: Entry) {
+        val bottom = ConfigStoreRegistry.store.get(ConfigKeys.ILLUST_BADGE_POSITION) == "bottom"
+        val mark = slot.seriesMark?.takeIf { it.parent === slot.parent }
+        if (bottom || mark == null || (slot.parent !is RelativeLayout && slot.parent !is FrameLayout)) {
+            restoreSeries(entry)
+        } else {
+            if (entry.seriesPlacement?.owns(mark) != true) {
+                restoreSeries(entry)
+                entry.seriesPlacement = SeriesMarkPlacement.capture(mark)
+            }
+            entry.seriesPlacement?.bottomLeft()
+        }
+        val margin = UiKit.dp(badge.context, 4)
+        when (slot.parent) {
+            is RelativeLayout -> badge.layoutParams = RelativeLayout.LayoutParams(-2, -2).apply {
+                addRule(RelativeLayout.ALIGN_PARENT_LEFT)
+                addRule(if (bottom) RelativeLayout.ALIGN_PARENT_BOTTOM else RelativeLayout.ALIGN_PARENT_TOP)
+                leftMargin = margin
+                if (bottom) bottomMargin = margin else topMargin = margin
+            }
+            is FrameLayout -> badge.layoutParams = FrameLayout.LayoutParams(-2, -2).apply {
+                gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.LEFT
+                leftMargin = margin
+                if (bottom) bottomMargin = margin else topMargin = margin
+            }
+            else -> applyPosition(badge, slot.parent, slot.seriesMark)
+        }
     }
 
     private fun resolveSlot(view: View): Slot? = when (view.javaClass.name) {

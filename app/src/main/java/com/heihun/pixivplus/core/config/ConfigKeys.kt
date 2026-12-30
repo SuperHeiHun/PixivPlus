@@ -51,6 +51,8 @@ object ConfigKeys {
     val EXTERNAL_LINK_CONFIRM_ENABLED = ConfigKey("external_link_confirm_enabled", false, { it.toString() }, { it.toBoolean() })
     val PAWCHIVE_SEARCH_ENABLED = ConfigKey("pawchive_search_enabled", false, { it.toString() }, { it.toBoolean() })
     val ILLUST_BADGE_ENABLED = ConfigKey("illust_badge_enabled", false, { it.toString() }, { it.toBoolean() })
+    val ILLUST_BADGE_POSITION = ConfigKey("illust_badge_position", "top",
+        { if (it == "bottom") "bottom" else "top" }, { if (it == "bottom") "bottom" else "top" })
     val COPY_ID_ENABLED = ConfigKey("copy_id_enabled", false, { it.toString() }, { it.toBoolean() })
     val MENU_ORDER_ENABLED = ConfigKey("menu_order_enabled", false, { it.toString() }, { it.toBoolean() })
     val MENU_ORDER_ILLUST = ConfigKey("menu_order_illust", "", { it }, { it })
