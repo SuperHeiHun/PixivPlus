@@ -30,4 +30,28 @@ class ModuleCacheTest {
         assertFalse(ModuleCache.ownsDirectoryName("plp-media-user-folder"))
         assertFalse(ModuleCache.ownsDirectoryName("shared_prefs"))
     }
+
+    @Test fun modelsRuntimesAndPartialDownloadsAreNotCacheAndSurviveCleanup() {
+        val root = folder.root.canonicalFile
+        val models = folder.newFolder("pixivplus-ocr")
+        val files = listOf("best/model.onnx", "fast/model.onnx", "nar/weights.onnx",
+            "detector-d/model.onnx", "runtime/libonnxruntime.so", "download.part").mapIndexed { index, name ->
+            models.resolve(name).apply { parentFile.mkdirs(); writeBytes(ByteArray(17 + index) { index.toByte() }) }
+        }
+        val before = files.map { it.readBytes().toList() }
+        folder.newFolder("pixivplus-manga").resolve("page").writeBytes(ByteArray(100))
+        assertFalse(ModuleCache.ownsDirectoryName(models.name))
+        assertEquals(100L, ModuleCache.diskSize(root))
+        assertEquals(100L, ModuleCache.clearDisk(root))
+        assertEquals(before, files.map { it.readBytes().toList() })
+        assertEquals(0L, ModuleCache.diskSize(root))
+    }
+
+    @Test fun modelOnlyStorageIsNeverReportedAsReclaimableCache() {
+        val models = folder.newFolder("pixivplus-ocr")
+        models.resolve("model.onnx").writeBytes(ByteArray(64))
+        assertEquals(0L, ModuleCache.diskSize(folder.root.canonicalFile))
+        assertEquals(0L, ModuleCache.clearDisk(folder.root.canonicalFile))
+        assertEquals(64L, models.resolve("model.onnx").length())
+    }
 }

@@ -169,6 +169,11 @@ internal object OcrSettingsDialog {
         return content
     }
 
+    /** Shared by image settings and cache management; opening never starts a download or enables translation. */
+    fun manageModels(activity: Activity, owner: LinearLayout, runtimes: Boolean = false, changed: () -> Unit = {}) {
+        downloads(activity, owner, File(activity.noBackupFilesDir, "pixivplus-ocr"), runtimes, changed)
+    }
+
     private fun downloads(activity: Activity, owner: LinearLayout, root: File,
                           runtimes: Boolean, refreshMode: () -> Unit) {
         if (!owner.isAttachedToWindow || activity.isFinishing || activity.isDestroyed) return

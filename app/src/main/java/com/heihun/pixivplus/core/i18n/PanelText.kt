@@ -43,6 +43,11 @@ internal object PanelText {
     val CHILD_PROCESS = Text("panel.child_process")
 
     val DISK_CACHE = Text("panel.disk_cache")
+    val MODEL_MANAGEMENT = Text("panel.model_management")
+    val MODEL_MANAGEMENT_HINT = Text("panel.model_management_hint")
+    val MODEL_STORAGE = Text("panel.model_storage")
+    val MODEL_STORAGE_USAGE = Text("panel.model_storage_usage")
+    val MODEL_STORAGE_FAILED = Text("panel.model_storage_failed")
     val COUNTING_CACHE = Text("panel.counting_cache")
     val CACHE_CLEAN = Text("panel.cache_clean")
     val CACHE_CLEAN_HINT = Text("panel.cache_clean_hint")

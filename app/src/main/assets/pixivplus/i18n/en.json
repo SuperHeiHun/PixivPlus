@@ -3,6 +3,11 @@
   "locale": "en",
   "name": "English",
   "strings": {
+    "panel.model_management": "Model management",
+    "panel.model_management_hint": "Models and OCR runtimes are stored separately and are not removed by clearing the module cache. Downloads and removal are manual. Installed files, runtimes and partial downloads share a 200 MiB disk budget.",
+    "panel.model_storage": "Model and runtime storage",
+    "panel.model_storage_usage": "%1$s / 200 MiB (including partial downloads)",
+    "panel.model_storage_failed": "Unable to measure model storage",
     "work.external_link_copy": "Copy link",
     "work.external_link_copy_failed": "Copy failed. Long-press the link text to select and copy it.",
     "settings.menu_order": "Custom overflow menu order",

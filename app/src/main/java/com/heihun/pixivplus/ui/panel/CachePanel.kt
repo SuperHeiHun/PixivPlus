@@ -6,6 +6,8 @@ import android.widget.TextView
 import android.widget.Toast
 import com.heihun.pixivplus.core.i18n.CommonText as C
 import com.heihun.pixivplus.core.i18n.PanelText as P
+import com.heihun.pixivplus.core.i18n.WorkText as W
+import com.heihun.pixivplus.core.imagetranslate.ModelStorage
 import com.heihun.pixivplus.core.media.ModuleCache
 import com.heihun.pixivplus.ui.UiKit
 
@@ -32,6 +34,28 @@ object CachePanel {
             }
         })
         body.addView(card)
+        body.addView(UiKit.sectionTitle(activity, P.MODEL_MANAGEMENT()))
+        val models = UiKit.card(activity)
+        val modelSize = UiKit.infoRow(activity, P.MODEL_STORAGE(), P.COUNTING_CACHE())
+        models.addView(modelSize)
+        fun refreshModels() { executor.execute {
+            val bytes = runCatching { ModelStorage.used(java.io.File(activity.noBackupFilesDir, "pixivplus-ocr")) }.getOrNull()
+            activity.runOnUiThread {
+                if (!body.isAttachedToWindow || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                (modelSize.getChildAt(1) as? TextView)?.text = if (bytes == null) P.MODEL_STORAGE_FAILED()
+                    else P.MODEL_STORAGE_USAGE(android.text.format.Formatter.formatFileSize(activity, bytes))
+            }
+        } }
+        models.addView(UiKit.paragraph(activity, P.MODEL_MANAGEMENT_HINT()))
+        models.addView(UiKit.menuRow(activity, W.IMAGE_MODELS(), W.MODELS_DIALOG_HINT()) {
+            OcrSettingsDialog.manageModels(activity, body, changed = ::refreshModels)
+        })
+        models.addView(UiKit.divider(activity, 16, 16))
+        models.addView(UiKit.menuRow(activity, W.RUNTIME_TITLE(), W.RUNTIME_DIALOG_HINT()) {
+            OcrSettingsDialog.manageModels(activity, body, runtimes = true, changed = ::refreshModels)
+        })
+        body.addView(models)
+        refreshModels()
         refresh()
     }
 }
