@@ -36,7 +36,7 @@ import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.panel.ChoiceDialog
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import org.json.JSONArray
 import org.json.JSONTokener
 import java.lang.reflect.Method
@@ -116,6 +116,7 @@ class NovelSaveFeature : ConfigurableFeature(
         }
         hookActivityLifecycle(host)
         ModuleLog.i(displayName, "${host.versionName} verified reader/target novel save hooks installed")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     // ------------------------------------------------------------------

@@ -12,7 +12,7 @@ import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 
 /** Observe the native zoom listener without replacing it. Only a completed hold consumes the gesture. */
 internal class PreviewHold(private val activity: () -> Activity?) {

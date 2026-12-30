@@ -18,7 +18,7 @@ import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.panel.ConfirmDialog
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.util.WeakHashMap
 
 /** 只拦截已验证的用户点击，不挂起网络/协程，不自行发送账号修改请求。 */
@@ -38,12 +38,13 @@ class InteractionConfirmFeature : ConfigurableFeature(
         contract = profile
         ForegroundActivityTracker.install(host.application)
         val prefix = "jp.pxv.android.feature.component.androidview.button."
-        hookButton(host, prefix + "LikeButton") { bookmarkTarget(it, "e") }
-        hookButton(host, prefix + "FloatingLikeButton") { bookmarkTarget(it, "w") }
-        hookLikeClickWrapper(host)
-        hookButton(host, prefix + "FollowButton", ::followTarget)
-        hookWatchlistButtons(host)
-        hookWatchlistRemovalMenu(host)
+        com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("LikeButton") { hookButton(host, prefix + "LikeButton") { bookmarkTarget(it, "e") } }
+        com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("FloatingLikeButton") { hookButton(host, prefix + "FloatingLikeButton") { bookmarkTarget(it, "w") } }
+        com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("Like wrapper") { hookLikeClickWrapper(host) }
+        com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("FollowButton") { hookButton(host, prefix + "FollowButton", ::followTarget) }
+        com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("Watchlist buttons") { hookWatchlistButtons(host) }
+        com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("Watchlist removal") { hookWatchlistRemovalMenu(host) }
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     private fun hookButton(host: Host, name: String, target: (View) -> InteractionTarget?) {

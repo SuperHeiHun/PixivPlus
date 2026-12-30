@@ -26,7 +26,7 @@ import com.heihun.pixivplus.ui.CaptionLinkifier
 import com.heihun.pixivplus.ui.LinkNavigator
 import com.heihun.pixivplus.ui.panel.ChoiceDialog
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -78,6 +78,7 @@ class PawchiveSearchFeature : ConfigurableFeature("pawchive_search", "Pawchive ä
             }
         })
         ModuleLog.i(displayName, "${host.versionName} scoped profile/illust Pawchive hooks installed")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     override fun onConfigChanged(host: Host) { fragments.keys.toList().forEach(::addIllustMenu) }

@@ -40,23 +40,29 @@ internal object FeatureDiagnostics {
             }
         }
         val at = System.currentTimeMillis()
+        if (stage == Stage.HOOK && HookDiagnostics.snapshot(feature.id).attempted) return true
         val start = SystemClock.elapsedRealtime()
         put(feature.id, Call(stage, at))
         val logs = java.util.ArrayDeque<String>()
         var warnings = 0
         var errors = 0
         var exception: String? = null
+        if (stage == Stage.HOOK) HookDiagnostics.begin(feature.id)
         try {
-            ModuleLog.capture({ level, line ->
-                if (level == "W") warnings++
-                if (level == "E") errors++
-                if (logs.size >= 32) logs.removeFirst()
-                logs.addLast(line.take(2048))
-            }, block)
+            HookDiagnostics.scope(feature.id) {
+                ModuleLog.capture({ level, line ->
+                    if (level == "W") warnings++
+                    if (level == "E") errors++
+                    if (logs.size >= 32) logs.removeFirst()
+                    logs.addLast(line.take(2048))
+                }, block)
+            }
         } catch (t: Throwable) {
             exception = Log.getStackTraceString(t).take(8192)
+            HookDiagnostics.trace(feature.id, stage.name, t)
             ModuleLog.e("FeatureRegistry", "${feature.id} $stage failed", t)
         }
+        if (stage == Stage.HOOK) HookDiagnostics.finish(feature.id, exception != null)
         put(feature.id, Call(stage, at, SystemClock.elapsedRealtime() - start, when {
             exception != null -> Outcome.THREW
             errors > 0 -> Outcome.ERROR

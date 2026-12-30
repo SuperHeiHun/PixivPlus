@@ -18,7 +18,7 @@ import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import org.json.JSONArray
 import org.json.JSONObject
@@ -51,6 +51,7 @@ class HistoryFeature : ConfigurableFeature("history", "本地浏览历史", Conf
         hookCurrentWork(host)
         executor.execute { prune() }
         ModuleLog.i(displayName, "history recording ready (${if (PayloadProcessor.historyEnabled) "enabled" else "disabled"})")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     override fun onRuntimeReady(host: Host) {

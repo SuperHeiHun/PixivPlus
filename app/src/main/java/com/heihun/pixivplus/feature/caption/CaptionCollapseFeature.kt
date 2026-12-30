@@ -21,7 +21,7 @@ import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.UiKit
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -73,6 +73,7 @@ class CaptionCollapseFeature : ConfigurableFeature(
                 .forEach { XposedBridge.hookMethod(it, callback) }
         }
         ModuleLog.i(displayName, "caption collapse render/binding hooks installed")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     private fun track(owner: View) {

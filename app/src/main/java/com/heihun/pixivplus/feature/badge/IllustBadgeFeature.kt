@@ -21,7 +21,7 @@ import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.UiKit
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -42,10 +42,13 @@ class IllustBadgeFeature : ConfigurableFeature("illust_badge", "插画角标", C
     private var customPosition = false
 
     override fun hook(host: Host) {
-        val profile = HostUiContract.forHost(host.versionName, host.versionCode) ?: return
-        val illustClass = ReflectUtil.loadClass(host.classLoader, profile.illustClass) ?: return
+        val profile = HostUiContract.forHost(host.versionName, host.versionCode)
+            ?: return com.heihun.pixivplus.feature.HookDiagnostics.missing("No exact badge host contract")
+        val illustClass = ReflectUtil.loadClass(host.classLoader, profile.illustClass)
+            ?: return com.heihun.pixivplus.feature.HookDiagnostics.missing("Illustration model class missing")
         if (listOf(profile.restrictionField, profile.aiField).any {
-                ReflectUtil.findField(illustClass, it)?.type != Int::class.javaPrimitiveType }) return
+                ReflectUtil.findField(illustClass, it)?.type != Int::class.javaPrimitiveType })
+            return com.heihun.pixivplus.feature.HookDiagnostics.missing("Illustration badge model fields do not match contract")
         contract = profile
         customPosition = host.versionName == "6.208.0" && host.versionCode == 71335L
         val thumbnailClass = ReflectUtil.loadClass(host.classLoader,
@@ -66,7 +69,8 @@ class IllustBadgeFeature : ConfigurableFeature("illust_badge", "插画角标", C
             })
             ModuleLog.i(displayName, "thumbnail badge hook installed")
         }
-        hookRankingCard(host)
+        com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("Ranking card") { hookRankingCard(host) }
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     private fun hookRankingCard(host: Host) {

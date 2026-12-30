@@ -10,7 +10,7 @@ import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.reflect.Method
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -39,6 +39,7 @@ class BrowsingHistoryBridgeFeature : ConfigurableFeature(
         }
         val installed = hookInterceptor(host, BRIDGE_INTERCEPTOR)
         if (installed) ModuleLog.i(displayName, "${host.versionName} verified non-consuming history bridge installed")
+        if (installed) com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     private fun hookInterceptor(host: Host, className: String): Boolean {

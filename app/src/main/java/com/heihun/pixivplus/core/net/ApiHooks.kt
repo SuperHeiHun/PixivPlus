@@ -1,10 +1,11 @@
 package com.heihun.pixivplus.core.net
 
 import com.heihun.pixivplus.core.Host
+import com.heihun.pixivplus.feature.HookDiagnostics
 import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.util.ReflectUtil
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import java.io.Reader
 import java.io.StringReader
@@ -52,6 +53,10 @@ object ApiHooks {
     }
 
     fun ensureInstalled(host: Host) {
+        HookDiagnostics.component("shared.api", "ApiHooks") { installHooks(host) }
+    }
+
+    private fun installHooks(host: Host) {
         if (!installed.compareAndSet(false, true)) return
         val clazz = ReflectUtil.loadClass(host.classLoader, RESPONSE_BODY_CLASS)
         if (clazz == null) {
@@ -67,6 +72,7 @@ object ApiHooks {
         hookClientCapture(host)
         PopularSearchRewrite.install(host)
         ModuleLog.i("ApiHooks", "response body hooks installed")
+        HookDiagnostics.installed()
     }
 
     /** Associates a final response body with its originating search request, including cache responses. */
@@ -199,7 +205,7 @@ object ApiHooks {
 
     private fun hookCharStream(clazz: Class<*>) {
         try {
-            XposedHelpers.findAndHookMethod(clazz, "charStream", object : XC_MethodHook() {
+            XposedBridge.findAndHookMethod(clazz, "charStream", object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     if (supplementalBodyRead.get() == true) return
                     val reader = param.result as? Reader ?: return
@@ -216,7 +222,7 @@ object ApiHooks {
 
     private fun hookString(clazz: Class<*>) {
         try {
-            XposedHelpers.findAndHookMethod(clazz, "string", object : XC_MethodHook() {
+            XposedBridge.findAndHookMethod(clazz, "string", object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     if (supplementalBodyRead.get() == true) return
                     val original = param.result as? String ?: return
@@ -232,7 +238,7 @@ object ApiHooks {
 
     private fun hookBytes(clazz: Class<*>) {
         try {
-            XposedHelpers.findAndHookMethod(clazz, "bytes", object : XC_MethodHook() {
+            XposedBridge.findAndHookMethod(clazz, "bytes", object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     if (supplementalBodyRead.get() == true) return
                     val bytes = param.result as? ByteArray ?: return

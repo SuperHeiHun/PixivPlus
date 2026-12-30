@@ -1,12 +1,13 @@
 package com.heihun.pixivplus.core.net
 
 import com.heihun.pixivplus.core.Host
+import com.heihun.pixivplus.feature.HookDiagnostics
 import com.heihun.pixivplus.core.Runtime
 import com.heihun.pixivplus.core.config.ConfigKeys
 import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.util.ReflectUtil
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -27,6 +28,10 @@ object AppProxyOkhttp {
     private val installed = AtomicBoolean(false)
 
     fun ensureInstalled(host: Host) {
+        HookDiagnostics.component("shared.proxy", TAG) { installHooks(host) }
+    }
+
+    private fun installHooks(host: Host) {
         if (!installed.compareAndSet(false, true)) return
         val builderClass = ReflectUtil.loadClass(host.classLoader, BUILDER_CLASS)
         if (builderClass == null) {
@@ -49,6 +54,7 @@ object AppProxyOkhttp {
                 }
             })
             ModuleLog.i(TAG, "okhttp builder hook installed")
+            HookDiagnostics.installed()
         } catch (t: Throwable) {
             ModuleLog.w(TAG, "hook okhttp builder failed", t)
             installed.set(false)

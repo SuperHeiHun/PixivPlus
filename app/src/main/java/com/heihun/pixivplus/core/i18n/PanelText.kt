@@ -1,6 +1,22 @@
 package com.heihun.pixivplus.core.i18n
 
 internal object PanelText {
+    val INJECTION_THREW = Text("panel.injection_threw")
+    val INJECTION_TOO_LONG = Text("panel.injection_too_long")
+    val INJECTION_COPY_FAILED = Text("panel.injection_copy_failed")
+    val INJECTION_UNSUPPORTED = Text("panel.injection_unsupported")
+    val INJECTION_WRONG_PROCESS = Text("panel.injection_wrong_process")
+    val INJECTION_DEPENDENCY_FAILED = Text("panel.injection_dependency_failed")
+    val INJECTION_ERRORS = Text("panel.injection_errors")
+    val INJECTION_PARTIAL = Text("panel.injection_partial")
+    val INJECTION_PREPARATION = Text("panel.injection_preparation")
+    val INJECTION_OFF = Text("panel.injection_off")
+    val INJECTION_HEALTHY = Text("panel.injection_healthy")
+    val INJECTION_RESTART_HINT = Text("panel.injection_restart_hint")
+    val INJECTION_WARNINGS = Text("panel.injection_warnings")
+    val INJECTION_COUNTS = Text("panel.injection_counts")
+    val INJECTION_SAVE = Text("panel.injection_save")
+    val INJECTION_SAVED = Text("panel.injection_saved")
     val FEATURE_INJECTION = Text("panel.feature_injection")
     val FEATURE_INJECTION_HINT = Text("panel.feature_injection_hint")
     val INJECTION_REFRESH = Text("panel.injection_refresh")

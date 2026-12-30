@@ -8,6 +8,12 @@ interface FeatureModule {
 
     val displayName: String
 
+    /** Existing features have no registry-level process restriction. Do not invent one for diagnostics. */
+    val isTargetProcess: Boolean get() = true
+
+    val isAvailable: Boolean get() = com.heihun.pixivplus.adapt.HostVersionProfile.forHost(
+        Host.versionName, Host.versionCode) != null
+
     fun init(host: Host)
 
     fun hook(host: Host)

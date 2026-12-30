@@ -14,7 +14,7 @@ import com.heihun.pixivplus.core.util.ReflectUtil as R
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -32,16 +32,16 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
 
     override fun hook(host: Host) {
         val profile = HostVersionProfile.forHost(host.versionName, host.versionCode) ?: return
-        hookZoom(host, profile)
+        com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("Image zoom") { hookZoom(host, profile) }
         ugoira = UgoiraHostContract.forHost(host.versionName, host.versionCode) ?: return
         if (!ugoira.verify(host.classLoader)) {
             ModuleLog.w(displayName, "${host.versionName} animation contract unavailable; keeping native behavior")
             return
         }
-        UgoiraCacheHook.hook(host.classLoader, ugoira)
+        com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("Ugoira cache") { UgoiraCacheHook.hook(host.classLoader, ugoira) }
         val nativePreview = NativeUgoiraPreview(host.classLoader, ugoira) { store.get(ConfigKeys.UGOIRA_ZOOM_ENABLED) }
         this.nativePreview = nativePreview
-        nativePreview.hook()
+        com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("Native ugoira preview") { nativePreview.hook() }
         // The renderer's b(true) runs before Thread.start on Surface recreation.
         R.loadClass(host.classLoader, ugoira.renderer)?.let { renderer ->
             XposedBridge.hookAllMethods(renderer, "b", object : XC_MethodHook() {
@@ -107,6 +107,7 @@ class ImageViewerFeature : ConfigurableFeature("image_viewer", "图片缩放与�
             }
         })
         ModuleLog.i(displayName, "${host.versionName} native ugoira load/cache/playback/preview hooks installed")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     private fun hookZoom(host: Host, profile: HostVersionProfile) {

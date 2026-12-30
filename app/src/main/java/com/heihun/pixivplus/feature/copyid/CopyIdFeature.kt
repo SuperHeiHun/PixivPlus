@@ -23,7 +23,7 @@ import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
@@ -38,10 +38,11 @@ class CopyIdFeature : ConfigurableFeature("copy_id", "菜单复制 ID", ConfigKe
 
     override fun hook(host: Host) {
         profile = HostVersionProfile.forHost(host.versionName, host.versionCode) ?: return
-        hookAuthor(host)
-        hookNovel(host)
-        hookIllust(host)
+        com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("Author ID menu") { hookAuthor(host) }
+        com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("Novel ID menu") { hookNovel(host) }
+        com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("Illustration ID menu") { hookIllust(host) }
         ModuleLog.i(displayName, "copy id hooks installed")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     override fun onConfigChanged(host: Host) { refreshMenus() }

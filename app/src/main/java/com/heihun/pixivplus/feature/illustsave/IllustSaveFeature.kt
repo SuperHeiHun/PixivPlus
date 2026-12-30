@@ -30,7 +30,7 @@ import com.heihun.pixivplus.ui.panel.ChoiceDialog
 import com.heihun.pixivplus.ui.panel.ConfirmDialog
 import com.heihun.pixivplus.ui.panel.ImageSelectionDialog
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.reflect.Method
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -104,6 +104,7 @@ class IllustSaveFeature : ConfigurableFeature("illust_save", "插画与动图保
                 }
             })
         }
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     private val poll = object : Runnable {

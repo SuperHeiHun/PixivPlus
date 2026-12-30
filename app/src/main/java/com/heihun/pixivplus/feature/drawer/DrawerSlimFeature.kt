@@ -16,7 +16,7 @@ import com.heihun.pixivplus.ui.panel.SettingsPanelBuilder
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.Collections
@@ -110,6 +110,7 @@ class DrawerSlimFeature : ConfigurableFeature(
                 }
             })
             ModuleLog.i(displayName, "navigation view hooks installed (scoped visibility and draw guard)")
+            com.heihun.pixivplus.feature.HookDiagnostics.installed()
         } catch (t: Throwable) {
             ModuleLog.w(displayName, "hook NavigationView failed", t)
         }

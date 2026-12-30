@@ -11,7 +11,7 @@ import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.CaptionLinkifier
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.util.WeakHashMap
 import java.lang.ref.WeakReference
 
@@ -25,7 +25,7 @@ class CaptionLinksFeature : ConfigurableFeature("caption_links", "简介链接�
 
     override fun hook(host: Host) {
         val mapping = DetailContentHostContract.forHost(host.versionName, host.versionCode) ?: return
-        if (!mapping.verify(host.classLoader)) return
+        if (!mapping.verify(host.classLoader)) return com.heihun.pixivplus.feature.HookDiagnostics.missing("Caption link content contract verification failed")
         contract = mapping
         val clazz = ReflectUtil.loadClass(host.classLoader,
             "jp.pxv.android.feature.component.androidview.DetailCaptionAndTagsView") ?: return
@@ -46,11 +46,12 @@ class CaptionLinksFeature : ConfigurableFeature("caption_links", "简介链接�
                     if (html.isBlank() || html.length > 128 * 1024 || target.text.isNullOrBlank()) return
                     apply(view, target, Source(entity, id, target.text, html))
                 } catch (t: Exception) {
-                    ModuleLog.w(displayName, "could not enhance rendered caption: ${t.javaClass.simpleName}")
+                    ModuleLog.w(displayName, "could not enhance rendered caption: ${t.javaClass.simpleName}", t)
                 }
             }
         })
         ModuleLog.i(displayName, "${host.versionName} exact caption link render hook installed")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     private val owners = WeakHashMap<TextView, WeakReference<View>>()

@@ -12,7 +12,7 @@ import com.heihun.pixivplus.core.util.DetailPagerResolver
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.WeakHashMap
@@ -32,7 +32,7 @@ class BottomSlimFeature : ConfigurableFeature("bottom_slim", "底栏精简", Con
 
     override fun hook(host: Host) {
         val mapping = BottomHostContract.forHost(host.versionName, host.versionCode) ?: return
-        if (!mapping.verify(host.classLoader)) return
+        if (!mapping.verify(host.classLoader)) return com.heihun.pixivplus.feature.HookDiagnostics.missing("Bottom navigation contract verification failed")
         contract = mapping
         val clazz = ReflectUtil.loadClass(host.classLoader,
             "com.google.android.material.bottomnavigation.BottomNavigationView") ?: return
@@ -47,6 +47,7 @@ class BottomSlimFeature : ConfigurableFeature("bottom_slim", "底栏精简", Con
             }
         })
         ModuleLog.i(displayName, "${host.versionName} exact main bottom navigation guards installed")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     private fun isMainBottom(view: View): Boolean = name(view, view.id) == "bottom_navigation" &&

@@ -44,6 +44,7 @@ object FeatureRegistry {
         features.add(com.heihun.pixivplus.feature.menuorder.MenuOrderFeature())
 
         FeatureDiagnostics.reset(features)
+        HookDiagnostics.reset(features)
         for (feature in features) {
             if (FeatureDiagnostics.run(feature, FeatureDiagnostics.Stage.INIT) { feature.init(host) }) {
                 FeatureDiagnostics.run(feature, FeatureDiagnostics.Stage.HOOK) { feature.hook(host) }

@@ -9,7 +9,7 @@ import com.heihun.pixivplus.core.net.PayloadProcessor
 import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.reflect.Method
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -32,6 +32,7 @@ class PremiumFeature : ConfigurableFeature("premium", "本地 Premium 覆盖", C
         PayloadProcessor.premiumEnabled = premiumEnabled
         ApiHooks.ensureInstalled(host)
         ModuleLog.i(displayName, "premium payload rewrite ready (client side only, ${if (premiumEnabled) "enabled" else "disabled"})")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed("Client-side premium payload handler configured")
     }
 
     override fun onRuntimeReady(host: Host) {

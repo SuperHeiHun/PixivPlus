@@ -10,7 +10,7 @@ import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.util.ArrayDeque
 
 /** 仅针对首页底栏的 MyPage Compose，不处理 UserProfile 或按全局文本删除 View。 */
@@ -100,5 +100,6 @@ class MyPageSlimFeature : ConfigurableFeature("my_page_slim", "个人首页精�
             }
         }) else ModuleLog.w(displayName, "MyPage upload contract unavailable; original upload button retained")
         ModuleLog.i(displayName, "${host.versionName} MyPage-only Compose hooks installed")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 }

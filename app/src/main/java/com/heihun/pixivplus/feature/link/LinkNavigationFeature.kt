@@ -11,7 +11,7 @@ import com.heihun.pixivplus.core.translate.LinkNavigationPolicy
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.LinkNavigator
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 
 /** 只处理宿主发起的网页 ACTION_VIEW，不拦截内部 Activity、登录回调或后台网络。 */
 class LinkNavigationFeature : ConfigurableFeature("link_navigation", "外链打开确认", ConfigKeys.EXTERNAL_LINK_CONFIRM_ENABLED) {
@@ -46,5 +46,6 @@ class LinkNavigationFeature : ConfigurableFeature("link_navigation", "外链打�
                 }
             }
         })
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 }

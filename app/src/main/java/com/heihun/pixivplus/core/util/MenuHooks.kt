@@ -7,7 +7,7 @@ import android.view.ViewGroup
 import com.heihun.pixivplus.core.Host
 import com.heihun.pixivplus.core.log.ModuleLog
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 

@@ -130,28 +130,29 @@ object DiagnosticsPanel {
         container.addView(UiKit.cardSectionTitle(context, P.FEATURE_INJECTION()))
         container.addView(UiKit.paragraph(context, P.FEATURE_INJECTION_HINT()))
         val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val summary = UiKit.paragraph(context, "")
+        container.addView(summary)
         fun refresh() {
             rows.removeAllViews()
-            val features = FeatureRegistry.features().toList()
+            val features = FeatureRegistry.features().toList().map(FeatureDiagnosticReport::item)
+                .sortedWith(compareByDescending<FeatureDiagnosticReport.Item> { it.rank }.thenBy { it.feature.id })
+            summary.text = P.INJECTION_COUNTS(features.count { it.severity == 2 }, features.count { it.severity == 1 }, features.size)
             if (features.isEmpty()) rows.addView(UiKit.infoRow(context, P.STATUS(), P.INJECTION_NOT_ATTEMPTED()))
-            features.forEach { feature ->
-                val calls = FeatureDiagnostics.snapshot(feature.id)
-                val hook = calls.firstOrNull { it.stage == FeatureDiagnostics.Stage.HOOK }
-                val issue = calls.firstOrNull { it.outcome == FeatureDiagnostics.Outcome.THREW || it.outcome == FeatureDiagnostics.Outcome.ERROR }
-                    ?: calls.firstOrNull { it.outcome == FeatureDiagnostics.Outcome.WARNING }
-                val status = issue?.let { outcomeLabel(it.outcome) }
-                    ?: hook?.let { outcomeLabel(it.outcome) } ?: P.INJECTION_NOT_ATTEMPTED()
-                rows.addView(UiKit.menuRow(context, feature.displayName, "${feature.id}\n${enabledLabel(feature)} / $status") {
+            features.forEach { item ->
+                val feature = item.feature
+                rows.addView(UiKit.menuRow(context, feature.displayName, "${feature.id}\n${enabledLabel(feature)}\n${item.status}") {
                     showFeatureDetail(context, feature)
                 })
             }
         }
         container.addView(UiKit.buttonRow(context, P.INJECTION_REFRESH()) { refresh() })
         container.addView(UiKit.buttonRow(context, P.INJECTION_COPY()) {
-            copyToClipboard(context, reportHeader() + "\n\n" + FeatureRegistry.features().toList().joinToString("\n\n") { featureDetail(it) })
-            toast(context, P.COPIED())
+            copyDiagnostic(context, reportHeader() + "\n\n" + FeatureRegistry.features().toList().joinToString("\n\n") { featureDetail(it) })
         })
         container.addView(rows)
+        container.addView(UiKit.buttonRow(context, P.INJECTION_SAVE()) {
+            saveReport(context, "features", reportHeader() + "\n\n" + FeatureRegistry.features().toList().joinToString("\n\n") { featureDetail(it) })
+        })
         refresh()
     }
 
@@ -166,7 +167,7 @@ object DiagnosticsPanel {
         FeatureDiagnostics.Outcome.RETURNED -> P.INJECTION_RETURNED()
         FeatureDiagnostics.Outcome.WARNING -> P.INJECTION_WARNING()
         FeatureDiagnostics.Outcome.ERROR -> P.INJECTION_ERROR()
-        FeatureDiagnostics.Outcome.THREW -> P.INJECTION_FAILED()
+        FeatureDiagnostics.Outcome.THREW -> P.INJECTION_THREW()
     }
 
     private fun stageLabel(stage: FeatureDiagnostics.Stage): String = when (stage) {
@@ -177,11 +178,13 @@ object DiagnosticsPanel {
         FeatureDiagnostics.Stage.LANGUAGE -> P.INJECTION_LANGUAGE()
     }
 
-    private fun reportHeader(): String = "${P.HOST_VERSION()}: ${Host.versionName} (${Host.versionCode})\n" +
+    private fun reportHeader(): String = "PixivPlus ${com.heihun.pixivplus.BuildConfig.VERSION_NAME} (${com.heihun.pixivplus.BuildConfig.VERSION_CODE}) / UID ${android.os.Process.myUid()}\n" +
+        "${P.HOST_VERSION()}: ${Host.versionName} (${Host.versionCode})\n" +
         "${P.PROCESS()}: ${processLabel()} / PID ${android.os.Process.myPid()}\n${P.MODULE_BUILD()}: ${moduleBuildLabel()}\n${P.FEATURE_INJECTION_HINT()}"
 
     private fun featureDetail(feature: FeatureModule): String = buildString {
         append("${feature.displayName} [${feature.id}]\n${feature.javaClass.name}\n${P.CONFIG()}: ${enabledLabel(feature)}")
+        append("\n${FeatureDiagnosticReport.item(feature).status}\n${FeatureDiagnosticReport.details(feature)}")
         val calls = FeatureDiagnostics.snapshot(feature.id).associateBy { it.stage }
         FeatureDiagnostics.Stage.entries.forEach { stage ->
             append("\n\n${stageLabel(stage)}: ")
@@ -203,17 +206,45 @@ object DiagnosticsPanel {
         val root = UiKit.dialogSurface(context)
         root.addView(UiKit.dialogHeader(context, feature.displayName, null) { UiKit.dismissAnimated(dialog, root) })
         val text = reportHeader() + "\n\n" + featureDetail(feature)
-        root.addView(UiKit.maxHeightScroll(context, 460).apply {
+        val height = (context.resources.displayMetrics.heightPixels / context.resources.displayMetrics.density - 240).toInt().coerceIn(120, 460)
+        root.addView(UiKit.maxHeightScroll(context, height).apply {
             addView(UiKit.paragraph(context, text).apply { setTextIsSelectable(true) })
         })
         root.addView(UiKit.buttonRow(context, P.INJECTION_COPY()) {
-            copyToClipboard(context, text)
-            toast(context, P.COPIED())
+            copyDiagnostic(context, text)
         })
+        root.addView(UiKit.buttonRow(context, P.INJECTION_SAVE()) { saveReport(context, feature.id, text) })
         dialog.setContentView(root)
         dialog.show()
         UiKit.applyDialogWidth(dialog, 0.92f, 560)
         UiKit.animateDialogIn(root)
+    }
+
+    private fun copyDiagnostic(context: Context, text: String) {
+        if (text.toByteArray(Charsets.UTF_8).size > 200_000) {
+            toast(context, P.INJECTION_TOO_LONG())
+            return
+        }
+        toast(context, if (copyToClipboard(context, text)) P.COPIED() else P.INJECTION_COPY_FAILED())
+    }
+
+    private fun saveReport(context: Context, id: String, text: String) {
+        val activity = context as? Activity ?: return
+        val safeId = id.filter { it.isLetterOrDigit() || it == '_' }.take(64)
+        ActivityResultBridge.createTextDocument(activity, "pixivplus-$safeId-${System.currentTimeMillis()}.txt") { resultActivity, uri ->
+            if (uri == null) return@createTextDocument
+            Thread({
+                val saved = try {
+                    resultActivity.contentResolver.openOutputStream(uri, "wt")?.use { output ->
+                        output.write(text.toByteArray(Charsets.UTF_8))
+                    } != null
+                } catch (t: Exception) {
+                    ModuleLog.w("DiagnosticsPanel", "saving diagnostics failed", t)
+                    false
+                }
+                resultActivity.runOnUiThread { toast(resultActivity, if (saved) P.INJECTION_SAVED() else P.EXPORT_LOGS_FAILED()) }
+            }, "plp-diagnostic-export").start()
+        }
     }
 
     private fun processLabel(): String {
@@ -233,12 +264,14 @@ object DiagnosticsPanel {
         }
     }
 
-    private fun copyToClipboard(context: Context, text: String) {
-        try {
-            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    private fun copyToClipboard(context: Context, text: String): Boolean {
+        return try {
+            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
             manager.setPrimaryClip(ClipData.newPlainText("PixivPlus", text))
+            true
         } catch (t: Throwable) {
             ModuleLog.e("DiagnosticsPanel", "copy failed", t)
+            false
         }
     }
 

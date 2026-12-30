@@ -14,7 +14,7 @@ import android.widget.ImageView
 import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.util.ReflectUtil as R
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.io.Serializable
 import java.util.UUID
 import java.util.WeakHashMap

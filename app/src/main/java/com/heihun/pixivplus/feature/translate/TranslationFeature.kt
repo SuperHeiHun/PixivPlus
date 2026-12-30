@@ -44,7 +44,7 @@ import com.heihun.pixivplus.ui.UiKit
 import com.heihun.pixivplus.ui.CaptionLinkifier
 import com.heihun.pixivplus.ui.theme.Md3
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import org.json.JSONArray
 import org.json.JSONTokener
 import java.lang.reflect.Method
@@ -170,6 +170,7 @@ class TranslationFeature : ConfigurableFeature(
             hookActivityLifecycle(host, className)
         }
         ModuleLog.i(displayName, "${host.versionName} scoped caption/novel translation hooks installed")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     // ------------------------------------------------------------------

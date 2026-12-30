@@ -17,7 +17,7 @@ import com.heihun.pixivplus.core.util.MenuHooks
 import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.feature.FeatureModule
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
@@ -67,6 +67,7 @@ class NetworkReconnectFeature : FeatureModule {
             })
         }
         ModuleLog.i(displayName, "${host.versionName} illust detail overflow reconnect hook installed")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     private fun addMenu(fragment: Any) {

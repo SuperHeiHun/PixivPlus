@@ -20,6 +20,7 @@ object ActivityResultBridge {
     private const val TAG = "ActivityResultBridge"
     private const val REQUEST_PICK_FOLDER = 0x504C
     private const val REQUEST_PICK_LANGUAGE_PACK = 0x504D
+    private const val REQUEST_SAVE_DIAGNOSTICS = 0x504E
 
     private data class Request(val code: Int, val callback: (Activity, Uri?) -> Unit)
     private val pending = AtomicReference<Request?>(null)
@@ -52,6 +53,16 @@ object ActivityResultBridge {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         pick(activity, REQUEST_PICK_LANGUAGE_PACK, intent, onPicked)
+    }
+
+    fun createTextDocument(activity: Activity, name: String, onPicked: (Activity, Uri?) -> Unit) {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TITLE, name)
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        pick(activity, REQUEST_SAVE_DIAGNOSTICS, intent, onPicked)
     }
 
     private fun pick(activity: Activity, code: Int, intent: Intent, onPicked: (Activity, Uri?) -> Unit) {

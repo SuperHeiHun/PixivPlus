@@ -22,7 +22,7 @@ import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.CaptionLinkifier
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import org.json.JSONObject
 import java.net.URL
 import java.util.Collections
@@ -124,6 +124,7 @@ class CaptionFixFeature : ConfigurableFeature(
             ModuleLog.w(displayName, "setIllust hook not installed")
         } else {
             ModuleLog.i(displayName, "${host.versionName} verified caption recovery hooks installed: $installed")
+            com.heihun.pixivplus.feature.HookDiagnostics.installed()
         }
     }
 

@@ -14,7 +14,7 @@ import com.heihun.pixivplus.core.util.ReflectUtil as R
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.util.WeakHashMap
 
 /** Versioned native menu contracts; item identity and action slots remain untouched. */
@@ -29,7 +29,8 @@ class MenuOrderFeature : ConfigurableFeature("menu_order", "右上菜单自定�
     override fun hook(host: Host) {
         val mapping = HostVersionProfile.forHost(host.versionName, host.versionCode) ?: return
         val type = R.loadClass(host.classLoader, mapping.menuClass) ?: return
-        if (!Menu::class.java.isAssignableFrom(type) || R.findField(type, "f")?.type != java.util.ArrayList::class.java) return
+        if (!Menu::class.java.isAssignableFrom(type) || R.findField(type, "f")?.type != java.util.ArrayList::class.java)
+            return com.heihun.pixivplus.feature.HookDiagnostics.missing("Native menu class or item-list field does not match contract")
         val changed = R.findMethod(type, mapping.menuChanged, Boolean::class.javaPrimitiveType!!)
             ?.takeIf { it.returnType == Void.TYPE } ?: return
         val visible = R.findMethod(type, mapping.visibleItems)
@@ -46,6 +47,7 @@ class MenuOrderFeature : ConfigurableFeature("menu_order", "右上菜单自定�
             })
         }
         ModuleLog.i(displayName, "${host.versionName} native menu ordering hooks installed")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     private fun apply(target: Any): Boolean {

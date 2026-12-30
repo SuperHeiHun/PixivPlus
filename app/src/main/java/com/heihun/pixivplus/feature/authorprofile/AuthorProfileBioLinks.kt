@@ -10,7 +10,7 @@ import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.ui.CaptionLinkifier
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -54,7 +54,7 @@ internal class AuthorProfileBioLinks(private val profileEnabled: () -> Boolean) 
                     synchronized(targetLock) { targets[view] = binding }
                     apply(view, binding)
                 } catch (t: Throwable) {
-                    ModuleLog.w(TAG, "native biography link update failed (${t.javaClass.simpleName})")
+                    ModuleLog.w(TAG, "native biography link update failed (${t.javaClass.simpleName})", t)
                 }
             }
         })

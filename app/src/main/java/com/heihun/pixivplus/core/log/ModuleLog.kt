@@ -32,6 +32,7 @@ object ModuleLog {
     fun clear() = synchronized(buffer) { buffer.clear() }
 
     private fun append(level: String, tag: String, message: String, error: Throwable?) {
+        try { com.heihun.pixivplus.feature.HookDiagnostics.observe(level, tag, message, error) } catch (_: Throwable) { }
         val line = buildString {
             append(System.currentTimeMillis())
             append(' ')

@@ -28,7 +28,7 @@ import com.heihun.pixivplus.R
 import com.heihun.pixivplus.ui.LinkNavigator
 import com.heihun.pixivplus.ui.UiKit
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.reflect.Field
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -62,7 +62,7 @@ internal class AuthorProfileLinksFeature : ConfigurableFeature(
                     if (param.hasThrowable()) return
                     (param.thisObject as? Activity)?.let { activity ->
                         try { installPage(activity) }
-                        catch (t: Throwable) { ModuleLog.w(displayName, "profile layout hook failed (${t.javaClass.simpleName})") }
+                        catch (t: Throwable) { ModuleLog.w(displayName, "profile layout hook failed (${t.javaClass.simpleName})", t) }
                     }
                 }
             })
@@ -76,13 +76,14 @@ internal class AuthorProfileLinksFeature : ConfigurableFeature(
                     }
                 })
             }
-            hookProfileAdapter(host)
-            bioLinks.install(host)
-            hookRecyclerScroll(host)
+            com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("Profile adapter") { hookProfileAdapter(host) }
+            com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("Biography links") { bioLinks.install(host) }
+            com.heihun.pixivplus.feature.HookDiagnostics.requireHooks("Profile scroll") { hookRecyclerScroll(host) }
             installed = true
+            com.heihun.pixivplus.feature.HookDiagnostics.installed()
             ModuleLog.i(displayName, "${host.versionName} profile RecyclerView header layout hooks installed")
         } catch (t: Throwable) {
-            ModuleLog.w(displayName, "profile layout hooks failed (${t.javaClass.simpleName})")
+            ModuleLog.w(displayName, "profile layout hooks failed (${t.javaClass.simpleName})", t)
         }
     }
 
@@ -137,7 +138,7 @@ internal class AuthorProfileLinksFeature : ConfigurableFeature(
                     field.set(adapter, replacement)
                     ModuleLog.i(displayName, "native biography supplied to original Compose header")
                 } catch (t: Throwable) {
-                    ModuleLog.w(displayName, "native biography bind failed (${t.javaClass.simpleName})")
+                    ModuleLog.w(displayName, "native biography bind failed (${t.javaClass.simpleName})", t)
                 }
             }
 
@@ -147,7 +148,7 @@ internal class AuthorProfileLinksFeature : ConfigurableFeature(
                 try {
                     field.set(param.thisObject, original)
                 } catch (t: Throwable) {
-                    ModuleLog.w(displayName, "profile adapter user restore failed (${t.javaClass.simpleName})")
+                    ModuleLog.w(displayName, "profile adapter user restore failed (${t.javaClass.simpleName})", t)
                 }
             }
         }

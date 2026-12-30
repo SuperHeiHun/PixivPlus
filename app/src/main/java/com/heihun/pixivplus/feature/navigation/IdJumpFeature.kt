@@ -12,7 +12,7 @@ import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.feature.FeatureModule
 import com.heihun.pixivplus.ui.panel.IdJumpDialog
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.ref.WeakReference
 
 /** 只为主界面的导航按钮添加长按，不替换原点击、不拦截详情页返回按钮。 */
@@ -35,6 +35,7 @@ class IdJumpFeature : FeatureModule {
         ReflectUtil.findMethod(main, "onCreate", Bundle::class.java)?.let { XposedBridge.hookMethod(it, callback) }
         ReflectUtil.findMethod(main, "onResume")?.let { XposedBridge.hookMethod(it, callback) }
         ModuleLog.i("IdJump", "main navigation long-press hooks installed")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     private fun attach(activity: Activity, contract: HostUiContract) {

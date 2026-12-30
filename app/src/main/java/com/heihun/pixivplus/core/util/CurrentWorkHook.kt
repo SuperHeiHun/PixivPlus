@@ -3,9 +3,10 @@ package com.heihun.pixivplus.core.util
 import android.view.View
 import com.heihun.pixivplus.adapt.HostVersionProfile
 import com.heihun.pixivplus.core.Host
+import com.heihun.pixivplus.feature.HookDiagnostics
 import com.heihun.pixivplus.core.log.ModuleLog
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.util.concurrent.CopyOnWriteArrayList
 
 object CurrentWorkHook {
@@ -24,11 +25,23 @@ object CurrentWorkHook {
         displayName: String,
         listener: (entity: Any, id: Long, type: String) -> Unit
     ): Int {
+        val consumer = HookDiagnostics.owner()
+        return HookDiagnostics.component("shared.current_work", "CurrentWorkHook") {
+            installHooks(host, displayName) { entity, id, type ->
+                HookDiagnostics.callback(consumer, "current work listener") { listener(entity, id, type) }
+            }
+        }
+    }
+
+    private fun installHooks(host: Host, displayName: String, listener: (Any, Long, String) -> Unit): Int {
         val profile = HostVersionProfile.forHost(host.versionName, host.versionCode) ?: return 0
         listeners.add(listener)
         val bindings = if (profile.workBindings.isEmpty()) hookCaptionViews(host, displayName)
             else hookVersionedBindings(host, displayName, profile)
-        return bindings + hookPageSelection(host, displayName, profile)
+        val count = bindings + hookPageSelection(host, displayName, profile)
+        if (count > 0 && count < profile.workBindings.size + 1) HookDiagnostics.warning("Some current-work bindings were not installed")
+        if (count > 0) HookDiagnostics.installed()
+        return count
     }
 
     private fun hookVersionedBindings(host: Host, displayName: String, profile: HostVersionProfile): Int {

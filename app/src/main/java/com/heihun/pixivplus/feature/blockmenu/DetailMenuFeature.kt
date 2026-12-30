@@ -28,7 +28,7 @@ import com.heihun.pixivplus.feature.ConfigurableFeature
 import com.heihun.pixivplus.ui.panel.ConfirmDialog
 import com.heihun.pixivplus.ui.panel.TagSelectDialog
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.lang.reflect.Method
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -104,6 +104,7 @@ class DetailMenuFeature : ConfigurableFeature("blockmenu", "详情页快捷屏�
             hookActivityLifecycle(host, className)
         }
         ModuleLog.i(displayName, "${host.versionName} scoped detail quick-block hooks installed")
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
     }
 
     private fun hookPageChange(host: Host) {

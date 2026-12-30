@@ -28,6 +28,7 @@ class AppProxyFeature : FeatureModule {
     override fun hook(host: Host) {
         AppProxyOkhttp.ensureInstalled(host)
         apply()
+        com.heihun.pixivplus.feature.HookDiagnostics.installed("Proxy configuration applied; see shared OkHttp hook dependency")
     }
 
     override fun onConfigChanged(host: Host) {

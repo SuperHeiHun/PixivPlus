@@ -4,9 +4,10 @@ import android.app.Activity
 import android.content.Context
 import android.content.DialogInterface
 import com.heihun.pixivplus.core.Host
+import com.heihun.pixivplus.feature.HookDiagnostics
 import com.heihun.pixivplus.core.log.ModuleLog
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -20,6 +21,15 @@ object WorkPopupHooks {
     private val installed = AtomicBoolean(false)
 
     fun register(host: Host, label: () -> String, enabled: (Any) -> Boolean, click: (Activity, Any) -> Unit) {
+        val consumer = HookDiagnostics.owner()
+        HookDiagnostics.component("shared.work_popup", "WorkPopupHooks") {
+            registerAction(host, { HookDiagnostics.callback(consumer, "work menu label", label) },
+                { entity -> HookDiagnostics.callback(consumer, "work menu enabled") { enabled(entity) } },
+                { activity, entity -> HookDiagnostics.callback(consumer, "work menu action") { click(activity, entity) } })
+        }
+    }
+
+    private fun registerAction(host: Host, label: () -> String, enabled: (Any) -> Boolean, click: (Activity, Any) -> Unit) {
         val contract = WorkPopupHostContract.forHost(host.versionName, host.versionCode) ?: return
         ForegroundActivityTracker.install(host.application)
         actions.add(Action(label, enabled, click))
@@ -94,6 +104,7 @@ object WorkPopupHooks {
             }
         })
         ModuleLog.i("WorkPopupHooks", "${host.versionName} scoped work action dialog hooks installed")
+        HookDiagnostics.installed()
     }
 
     private fun set(target: Any, name: String, value: Any) {

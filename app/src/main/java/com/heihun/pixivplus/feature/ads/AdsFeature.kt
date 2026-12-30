@@ -12,7 +12,7 @@ import com.heihun.pixivplus.core.util.ReflectUtil
 import com.heihun.pixivplus.feature.ConfigStoreRegistry
 import com.heihun.pixivplus.feature.ConfigurableFeature
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.heihun.pixivplus.feature.DiagnosticHookBridge as XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import java.lang.reflect.Method
 import java.util.Collections
@@ -36,6 +36,7 @@ class AdsFeature : ConfigurableFeature("ads", "广告移除", ConfigKeys.ADS_REM
         hookSelfServeModel(host)
         hookDetailAdItem(host)
         hookAdContainerHiding(host)
+        com.heihun.pixivplus.feature.HookDiagnostics.installed()
         ModuleLog.i(displayName, "hooks installed (behavior ${if (adsEnabled) "enabled" else "disabled"})")
     }
 
@@ -140,7 +141,7 @@ class AdsFeature : ConfigurableFeature("ads", "广告移除", ConfigKeys.ADS_REM
         if (hideHookInstalled) return
         hideHookInstalled = true
         try {
-            XposedHelpers.findAndHookMethod(
+            XposedBridge.findAndHookMethod(
                 View::class.java,
                 "onAttachedToWindow",
                 object : XC_MethodHook() {
