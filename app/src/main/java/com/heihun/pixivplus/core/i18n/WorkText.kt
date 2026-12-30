@@ -50,6 +50,7 @@ internal object WorkText {
     val MANGA_START = Text("work.manga_start")
     val MANGA_STOP = Text("work.manga_stop")
     val MANGA_ALL = Text("work.manga_all")
+    val IMAGE_TRANSLATE_ALL = Text("work.image_translate_all")
     val MANGA_SAVE = Text("work.manga_save")
     val MANGA_SAVE_ALL = Text("work.manga_save_all")
     val MANGA_CONFIRM = Text("work.manga_confirm")

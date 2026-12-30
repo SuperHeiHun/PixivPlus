@@ -112,6 +112,7 @@ class TranslationFeature : ConfigurableFeature(
 
     @Volatile
     private var currentActivity: Activity? = null
+    private var previewTranslateAll = false
     private val hold = PreviewHold { currentActivity }
 
     private val hookedMethods = Collections.newSetFromMap(ConcurrentHashMap<Method, Boolean>())
@@ -132,11 +133,16 @@ class TranslationFeature : ConfigurableFeature(
             return
         }
         contract = mapping
+        previewTranslateAll = host.versionName == "6.208.0" && host.versionCode == 71335L
         novelContract = reader
         ForegroundActivityTracker.install(host.application)
         runCatching { hold.install(host) }.onFailure { ModuleLog.w(displayName, "preview gesture unavailable", it) }
         MenuHooks.installClickHook(host, hookedMethods, displayName) { item ->
             when (item.itemId) {
+                ImageTranslation.ALL -> {
+                    if (previewTranslateAll) currentActivity?.let(ImageTranslation::translateAll)
+                    true
+                }
                 ImageTranslation.TOOLS -> {
                     currentActivity?.let(ImageTranslation::tools)
                     true
@@ -185,9 +191,13 @@ class TranslationFeature : ConfigurableFeature(
                         if (showMenu && title != null) {
                             MenuHooks.ensureItem(menu, ImageTranslation.ID, FeatureMenuOrder.TRANSLATE_IMAGE, title)
                             MenuHooks.ensureItem(menu, ImageTranslation.TOOLS, FeatureMenuOrder.TRANSLATE_IMAGE + 1, W.MANGA_TOOLS())
+                            if (previewTranslateAll) {
+                                MenuHooks.ensureItem(menu, ImageTranslation.ALL, FeatureMenuOrder.TRANSLATE_IMAGE + 2, W.IMAGE_TRANSLATE_ALL())
+                            } else menu.removeItem(ImageTranslation.ALL)
                         } else {
                             menu.removeItem(ImageTranslation.ID)
                             menu.removeItem(ImageTranslation.TOOLS)
+                            menu.removeItem(ImageTranslation.ALL)
                         }
                     }
                 } else {

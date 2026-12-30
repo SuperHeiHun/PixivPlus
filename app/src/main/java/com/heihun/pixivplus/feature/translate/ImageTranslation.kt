@@ -33,6 +33,7 @@ internal object ImageTranslation {
     const val FULLSCREEN = "jp.pxv.android.feature.illustviewer.fullscreen.FullScreenImageActivity"
     const val ID = 0x00f30004
     const val TOOLS = 0x00f30005
+    const val ALL = 0x00f30006
     private val executor = Executors.newSingleThreadExecutor()
     private val cacheReader = Executors.newSingleThreadExecutor()
     private var stopWatching: (() -> Unit)? = null
@@ -296,6 +297,26 @@ internal object ImageTranslation {
             runCatching { handle.execute { if (active.canPrefetch() && index == active.requested + 1) active.page(index) } }
             activity.runOnUiThread {
                 if (background === handle) { background = null; active.prefetching = false }
+            }
+        }
+    }
+
+    fun translateAll(activity: Activity) {
+        if (!ImageTranslationPolicy.menuEnabled(ConfigStoreRegistry.store) ||
+            activity.javaClass.name != FULLSCREEN || activity.isFinishing || activity.isDestroyed) return
+        if (!requireModels(activity)) return
+        if (task != null) return message(activity, W.TRANSLATING())
+        val image = current(activity) ?: return message(activity, W.IMAGE_NOT_READY())
+        val drawable = image.drawable ?: return message(activity, W.IMAGE_NOT_READY())
+        // Batch processing needs the real complete source list, not the single-bitmap fallback.
+        val work = MangaSource.resolve(activity, image) ?: return message(activity, W.IMAGE_NOT_READY())
+        val active = reader(activity, work)
+        ConfirmDialog.show(activity, W.IMAGE_TRANSLATE_ALL(), W.MANGA_CONFIRM(work.urls.size)) {
+            if (!activity.isFinishing && !activity.isDestroyed &&
+                ImageTranslationPolicy.menuEnabled(ConfigStoreRegistry.store) &&
+                session === active && task == null && current(activity) === image &&
+                image.drawable === drawable && MangaSource.resolve(activity, image) == work) {
+                runBatch(activity, active, false)
             }
         }
     }

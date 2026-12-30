@@ -657,6 +657,7 @@
     "work.manga_start": "Translate as I read this work",
     "work.manga_stop": "Stop continuous translation",
     "work.manga_all": "Translate all images",
+    "work.image_translate_all": "Translate all",
     "work.manga_save": "Save current translation",
     "work.manga_save_all": "Translate and save all images",
     "work.manga_confirm": "This work has %1$d pages. Image downloads and translation may incur charges. AI can use the previous translation for context. Leaving the reader stops processing. Exports are separate PNGs (up to 1920 pixels on the longer side), including pages without detected text. Continue?",
