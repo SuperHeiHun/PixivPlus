@@ -1,6 +1,23 @@
 package com.heihun.pixivplus.core.i18n
 
 internal object PanelText {
+    val FEATURE_INJECTION = Text("panel.feature_injection")
+    val FEATURE_INJECTION_HINT = Text("panel.feature_injection_hint")
+    val INJECTION_REFRESH = Text("panel.injection_refresh")
+    val INJECTION_COPY = Text("panel.injection_copy")
+    val INJECTION_ENABLED = Text("panel.injection_enabled")
+    val INJECTION_COMPOSITE = Text("panel.injection_composite")
+    val INJECTION_NOT_ATTEMPTED = Text("panel.injection_not_attempted")
+    val INJECTION_RUNNING = Text("panel.injection_running")
+    val INJECTION_RETURNED = Text("panel.injection_returned")
+    val INJECTION_WARNING = Text("panel.injection_warning")
+    val INJECTION_ERROR = Text("panel.injection_error")
+    val INJECTION_FAILED = Text("panel.injection_failed")
+    val INJECTION_INIT = Text("panel.injection_init")
+    val INJECTION_HOOK = Text("panel.injection_hook")
+    val INJECTION_RUNTIME = Text("panel.injection_runtime")
+    val INJECTION_CONFIG = Text("panel.injection_config")
+    val INJECTION_LANGUAGE = Text("panel.injection_language")
     val HISTORY_COUNT = Text("panel.history_count")
     val RETENTION_POLICY = Text("panel.retention_policy")
     val OPEN_HISTORY = Text("panel.open_history")

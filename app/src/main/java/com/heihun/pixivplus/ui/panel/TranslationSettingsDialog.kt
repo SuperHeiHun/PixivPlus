@@ -78,6 +78,29 @@ internal object TranslationSettingsDialog {
         }
         refreshSegments()
         content.addView(segments)
+        if (Translator.supportsCustomTarget) {
+            val editor = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+            editor.addView(UiKit.paragraph(activity, S.TRANSLATE_CUSTOM_HINT()))
+            val input = UiKit.inputField(activity, Translator.targetOf(store).code, "zh-HK / pt-BR", singleLine = true) { }
+            editor.addView(input)
+            editor.addView(UiKit.buttonRow(activity, S.TRANSLATE_CUSTOM_SAVE()) {
+                val code = Translator.normalizeTargetCode(input.text.toString())
+                if (code == null) {
+                    input.error = S.TRANSLATE_CUSTOM_ERROR()
+                } else {
+                    input.error = null
+                    store.put(ConfigKeys.TRANSLATE_TARGET, code)
+                    languages.clearCheck()
+                    Translator.TARGETS.indexOfFirst { it.code == code }.takeIf { it >= 0 }?.let {
+                        languages.check(languages.getChildAt(it + 1).id)
+                    }
+                    input.setText(code)
+                    android.widget.Toast.makeText(activity, S.TRANSLATE_CUSTOM_SAVED(code), android.widget.Toast.LENGTH_SHORT).show()
+                    onChanged()
+                }
+            })
+            languages.addView(editor)
+        }
         Translator.TARGETS.forEach { target ->
             languages.addView(RadioButton(activity).apply {
                 id = android.view.View.generateViewId()
@@ -90,6 +113,13 @@ internal object TranslationSettingsDialog {
                 isChecked = target.code == Translator.targetOf(store).code
                 setOnClickListener {
                     store.put(ConfigKeys.TRANSLATE_TARGET, target.code)
+                    if (Translator.supportsCustomTarget) {
+                        val editor = languages.getChildAt(0) as LinearLayout
+                        (editor.getChildAt(1) as android.widget.EditText).apply {
+                            error = null
+                            setText(target.code)
+                        }
+                    }
                     onChanged()
                 }
             })

@@ -64,7 +64,20 @@ object Translator {
 
     fun targetOf(store: ConfigStore): Target {
         val configured = store.get(ConfigKeys.TRANSLATE_TARGET)
-        return TARGETS.firstOrNull { it.code == configured } ?: TARGETS[0]
+        if (!supportsCustomTarget) return TARGETS.firstOrNull { it.code == configured } ?: TARGETS[0]
+        val code = normalizeTargetCode(configured)
+        return TARGETS.firstOrNull { it.code.equals(code, ignoreCase = true) }
+            ?: if (code != null) Target(code, code) else TARGETS[0]
+    }
+
+    val supportsCustomTarget: Boolean
+        get() = com.heihun.pixivplus.core.Host.versionName == "6.208.0" &&
+            com.heihun.pixivplus.core.Host.versionCode == 71335L
+
+    fun normalizeTargetCode(value: String): String? {
+        val code = value.trim().replace('_', '-')
+        if (code.length !in 2..63 || !code.matches(Regex("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*"))) return null
+        return TARGETS.firstOrNull { it.code.equals(code, ignoreCase = true) }?.code ?: code
     }
 
     /** 最近一次翻译失败的详细原因（模块栈 + 宿主栈），供 UI 展示。 */

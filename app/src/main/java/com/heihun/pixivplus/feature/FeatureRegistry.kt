@@ -43,12 +43,10 @@ object FeatureRegistry {
         features.add(com.heihun.pixivplus.feature.imageviewer.ImageViewerFeature())
         features.add(com.heihun.pixivplus.feature.menuorder.MenuOrderFeature())
 
+        FeatureDiagnostics.reset(features)
         for (feature in features) {
-            try {
-                feature.init(host)
-                feature.hook(host)
-            } catch (t: Throwable) {
-                ModuleLog.e("FeatureRegistry", "${feature.id} failed", t)
+            if (FeatureDiagnostics.run(feature, FeatureDiagnostics.Stage.INIT) { feature.init(host) }) {
+                FeatureDiagnostics.run(feature, FeatureDiagnostics.Stage.HOOK) { feature.hook(host) }
             }
         }
 
@@ -119,20 +117,14 @@ object FeatureRegistry {
                 if (key.name == ConfigKeys.TASK_NOTIFICATIONS_ENABLED.name) com.heihun.pixivplus.core.task.TaskManager.refreshNotifications()
                 ModuleLog.i("FeatureRegistry", "config ${key.name} changed -> $value")
                 for (feature in features) {
-                    try {
-                        feature.onConfigChanged(host)
-                    } catch (t: Throwable) {
-                        ModuleLog.e("FeatureRegistry", "${feature.id} onConfigChanged failed", t)
-                    }
+                    FeatureDiagnostics.run(feature, FeatureDiagnostics.Stage.CONFIG) { feature.onConfigChanged(host) }
                 }
             }
         }
         com.heihun.pixivplus.core.i18n.I18n.addListener {
             com.heihun.pixivplus.core.task.TaskManager.refreshNotifications()
-            for (feature in features) try {
-                feature.onLanguageChanged(host)
-            } catch (t: Throwable) {
-                ModuleLog.e("FeatureRegistry", "${feature.id} language refresh failed", t)
+            for (feature in features) {
+                FeatureDiagnostics.run(feature, FeatureDiagnostics.Stage.LANGUAGE) { feature.onLanguageChanged(host) }
             }
         }
     }
@@ -141,11 +133,7 @@ object FeatureRegistry {
 
     fun notifyRuntimeReady(host: Host) {
         for (feature in features) {
-            try {
-                feature.onRuntimeReady(host)
-            } catch (t: Throwable) {
-                ModuleLog.e("FeatureRegistry", "${feature.id} onRuntimeReady failed", t)
-            }
+            FeatureDiagnostics.run(feature, FeatureDiagnostics.Stage.RUNTIME) { feature.onRuntimeReady(host) }
         }
     }
 }

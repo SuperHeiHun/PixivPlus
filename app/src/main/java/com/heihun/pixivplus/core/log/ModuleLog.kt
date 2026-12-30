@@ -8,6 +8,16 @@ object ModuleLog {
     const val TAG = "PixivPlus"
     private const val CAPACITY = 2000
     private val buffer = ArrayDeque<String>(CAPACITY)
+    private val scopedSink = ThreadLocal<((String, String) -> Unit)?>()
+
+    /** Capture only synchronous logs in this lifecycle call, not unrelated worker threads. */
+    internal fun <T> capture(sink: (String, String) -> Unit, block: () -> T): T {
+        val previous = scopedSink.get()
+        scopedSink.set(sink)
+        return try { block() } finally {
+            if (previous == null) scopedSink.remove() else scopedSink.set(previous)
+        }
+    }
 
     fun d(tag: String, message: String) = append("D", tag, message, null)
 
@@ -39,6 +49,7 @@ object ModuleLog {
             while (buffer.size >= CAPACITY) buffer.pollFirst()
             buffer.addLast(line)
         }
+        try { scopedSink.get()?.invoke(level, line) } catch (_: Throwable) { }
         try {
             when (level) {
                 "E" -> Log.e(TAG, "PLP: $tag: $message", error)

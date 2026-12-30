@@ -1,6 +1,10 @@
 package com.heihun.pixivplus.core.i18n
 
 internal object SettingsText {
+    val TRANSLATE_CUSTOM_HINT = Text("settings.translate_custom_hint")
+    val TRANSLATE_CUSTOM_SAVE = Text("settings.translate_custom_save")
+    val TRANSLATE_CUSTOM_ERROR = Text("settings.translate_custom_error")
+    val TRANSLATE_CUSTOM_SAVED = Text("settings.translate_custom_saved")
     val IMAGE_TRANSLATE_ENABLED = Text("settings.image_translate_enabled")
     val IMAGE_TRANSLATE_ENABLED_HINT = Text("settings.image_translate_enabled_hint")
     val IMAGE_TRANSLATE_HOLD = Text("settings.image_translate_hold")

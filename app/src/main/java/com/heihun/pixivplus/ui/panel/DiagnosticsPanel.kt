@@ -20,6 +20,10 @@ import com.heihun.pixivplus.core.log.ModuleLog
 import com.heihun.pixivplus.core.log.LogExportPolicy
 import com.heihun.pixivplus.ui.ActivityResultBridge
 import com.heihun.pixivplus.ui.UiKit
+import com.heihun.pixivplus.feature.ConfigurableFeature
+import com.heihun.pixivplus.feature.FeatureDiagnostics
+import com.heihun.pixivplus.feature.FeatureModule
+import com.heihun.pixivplus.feature.FeatureRegistry
 
 object DiagnosticsPanel {
 
@@ -41,6 +45,9 @@ object DiagnosticsPanel {
             )
         )
 
+        if (Host.versionName == "6.208.0" && Host.versionCode == 71335L) {
+            addFeatureDiagnostics(context, container)
+        }
         container.addView(UiKit.divider(context, 16, 16))
         container.addView(UiKit.cardSectionTitle(context, P.ANCHORS()))
         val anchors = ResolveRegistry.all()
@@ -116,6 +123,97 @@ object DiagnosticsPanel {
             }
         )
         return container
+    }
+
+    private fun addFeatureDiagnostics(context: Context, container: LinearLayout) {
+        container.addView(UiKit.divider(context, 16, 16))
+        container.addView(UiKit.cardSectionTitle(context, P.FEATURE_INJECTION()))
+        container.addView(UiKit.paragraph(context, P.FEATURE_INJECTION_HINT()))
+        val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        fun refresh() {
+            rows.removeAllViews()
+            val features = FeatureRegistry.features().toList()
+            if (features.isEmpty()) rows.addView(UiKit.infoRow(context, P.STATUS(), P.INJECTION_NOT_ATTEMPTED()))
+            features.forEach { feature ->
+                val calls = FeatureDiagnostics.snapshot(feature.id)
+                val hook = calls.firstOrNull { it.stage == FeatureDiagnostics.Stage.HOOK }
+                val issue = calls.firstOrNull { it.outcome == FeatureDiagnostics.Outcome.THREW || it.outcome == FeatureDiagnostics.Outcome.ERROR }
+                    ?: calls.firstOrNull { it.outcome == FeatureDiagnostics.Outcome.WARNING }
+                val status = issue?.let { outcomeLabel(it.outcome) }
+                    ?: hook?.let { outcomeLabel(it.outcome) } ?: P.INJECTION_NOT_ATTEMPTED()
+                rows.addView(UiKit.menuRow(context, feature.displayName, "${feature.id}\n${enabledLabel(feature)} / $status") {
+                    showFeatureDetail(context, feature)
+                })
+            }
+        }
+        container.addView(UiKit.buttonRow(context, P.INJECTION_REFRESH()) { refresh() })
+        container.addView(UiKit.buttonRow(context, P.INJECTION_COPY()) {
+            copyToClipboard(context, reportHeader() + "\n\n" + FeatureRegistry.features().toList().joinToString("\n\n") { featureDetail(it) })
+            toast(context, P.COPIED())
+        })
+        container.addView(rows)
+        refresh()
+    }
+
+    private fun enabledLabel(feature: FeatureModule): String = try {
+        val config = (feature as? ConfigurableFeature)?.diagnosticConfig()
+        if (config == null) P.INJECTION_COMPOSITE()
+        else "${config.first}: ${if (config.second) P.INJECTION_ENABLED() else C.DISABLED()}"
+    } catch (_: Throwable) { C.NOT_READY() }
+
+    private fun outcomeLabel(outcome: FeatureDiagnostics.Outcome): String = when (outcome) {
+        FeatureDiagnostics.Outcome.RUNNING -> P.INJECTION_RUNNING()
+        FeatureDiagnostics.Outcome.RETURNED -> P.INJECTION_RETURNED()
+        FeatureDiagnostics.Outcome.WARNING -> P.INJECTION_WARNING()
+        FeatureDiagnostics.Outcome.ERROR -> P.INJECTION_ERROR()
+        FeatureDiagnostics.Outcome.THREW -> P.INJECTION_FAILED()
+    }
+
+    private fun stageLabel(stage: FeatureDiagnostics.Stage): String = when (stage) {
+        FeatureDiagnostics.Stage.INIT -> P.INJECTION_INIT()
+        FeatureDiagnostics.Stage.HOOK -> P.INJECTION_HOOK()
+        FeatureDiagnostics.Stage.RUNTIME -> P.INJECTION_RUNTIME()
+        FeatureDiagnostics.Stage.CONFIG -> P.INJECTION_CONFIG()
+        FeatureDiagnostics.Stage.LANGUAGE -> P.INJECTION_LANGUAGE()
+    }
+
+    private fun reportHeader(): String = "${P.HOST_VERSION()}: ${Host.versionName} (${Host.versionCode})\n" +
+        "${P.PROCESS()}: ${processLabel()} / PID ${android.os.Process.myPid()}\n${P.MODULE_BUILD()}: ${moduleBuildLabel()}\n${P.FEATURE_INJECTION_HINT()}"
+
+    private fun featureDetail(feature: FeatureModule): String = buildString {
+        append("${feature.displayName} [${feature.id}]\n${feature.javaClass.name}\n${P.CONFIG()}: ${enabledLabel(feature)}")
+        val calls = FeatureDiagnostics.snapshot(feature.id).associateBy { it.stage }
+        FeatureDiagnostics.Stage.entries.forEach { stage ->
+            append("\n\n${stageLabel(stage)}: ")
+            val call = calls[stage]
+            if (call == null) {
+                append(P.INJECTION_NOT_ATTEMPTED())
+            } else {
+                append(outcomeLabel(call.outcome))
+                append("\n${I18n.dateTime(call.at)} / ${call.elapsedMs} ms / W=${call.warnings} E=${call.errors}")
+                if (call.logs.isNotEmpty()) append("\n${call.logs.joinToString("\n")}")
+                call.exception?.let { append("\n$it") }
+            }
+        }
+    }
+
+    private fun showFeatureDetail(context: Context, feature: FeatureModule) {
+        val activity = context as? Activity ?: return
+        val dialog = UiKit.dialog(activity)
+        val root = UiKit.dialogSurface(context)
+        root.addView(UiKit.dialogHeader(context, feature.displayName, null) { UiKit.dismissAnimated(dialog, root) })
+        val text = reportHeader() + "\n\n" + featureDetail(feature)
+        root.addView(UiKit.maxHeightScroll(context, 460).apply {
+            addView(UiKit.paragraph(context, text).apply { setTextIsSelectable(true) })
+        })
+        root.addView(UiKit.buttonRow(context, P.INJECTION_COPY()) {
+            copyToClipboard(context, text)
+            toast(context, P.COPIED())
+        })
+        dialog.setContentView(root)
+        dialog.show()
+        UiKit.applyDialogWidth(dialog, 0.92f, 560)
+        UiKit.animateDialogIn(root)
     }
 
     private fun processLabel(): String {

@@ -13,6 +13,8 @@ abstract class ConfigurableFeature(
 
     protected fun isEnabled(config: ConfigStore): Boolean = config.get(configKey)
 
+    internal fun diagnosticConfig(): Pair<String, Boolean> = configKey.name to isEnabled(ConfigStoreRegistry.store)
+
     override fun init(host: Host) {
         ModuleLog.i(displayName, "init (enabled=${isEnabled(ConfigStoreRegistry.store)})")
     }
