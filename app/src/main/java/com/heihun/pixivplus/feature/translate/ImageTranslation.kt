@@ -200,17 +200,28 @@ internal object ImageTranslation {
         }
     }
 
-    private fun ready(activity: Activity) = ImageService.direct(ConfigStoreRegistry.store) || ImageService.activeServer(ConfigStoreRegistry.store) != null ||
-        File(activity.noBackupFilesDir, "pixivplus-ocr").let {
-            val mode = OcrMode.selected(it, ConfigStoreRegistry.store)
-            mode.ready(it) && com.heihun.pixivplus.core.imagetranslate.OcrRuntime.ready(it, mode,
-                com.heihun.pixivplus.core.imagetranslate.DetectorMode.active(it, ConfigStoreRegistry.store))
-        }
+    private fun missingRequirement(activity: Activity): String? {
+        val store = ConfigStoreRegistry.store
+        if (ImageService.direct(store) || ImageService.activeServer(store) != null) return null
+        val root = File(activity.noBackupFilesDir, "pixivplus-ocr")
+        val mode = OcrMode.selected(root, store)
+        if (!mode.ready(root)) return W.IMAGE_MODELS_MISSING(mode.name)
+        val runtime = com.heihun.pixivplus.core.imagetranslate.OcrRuntime
+        if (runtime.abi() == null) return W.RUNTIME_UNSUPPORTED()
+        if (!runtime.ready(root, mode, com.heihun.pixivplus.core.imagetranslate.DetectorMode.active(root, store)))
+            return W.IMAGE_RUNTIME_MISSING(mode.name)
+        return null
+    }
+
+    private fun ready(activity: Activity) = missingRequirement(activity) == null
 
     private fun requireModels(activity: Activity): Boolean {
-        if (ready(activity)) return true
-        clear()
-        OcrSettingsDialog.show(activity)
+        val reason = missingRequirement(activity) ?: return true
+        session?.automatic = false
+        background?.let { TaskManager.cancel(it.record.id) }
+        ConfirmDialog.show(activity, W.IMAGE_TRANSLATE(), reason, W.IMAGE_OPEN_SETTINGS()) {
+            if (!activity.isFinishing && !activity.isDestroyed && enabled()) OcrSettingsDialog.show(activity)
+        }
         return false
     }
 
@@ -220,10 +231,6 @@ internal object ImageTranslation {
             return W.IMAGE_TRANSLATE()
         }
         if (session == null) return W.IMAGE_TRANSLATE()
-        if (!ready(activity)) {
-            clear()
-            return W.IMAGE_TRANSLATE()
-        }
         val image = current(activity)
         val old = layer
         if (old != null && (old.disposed || image !== old.image || image.drawable !== old.source)) cancelPage()
@@ -246,7 +253,6 @@ internal object ImageTranslation {
 
     fun click(activity: Activity) {
         if (!enabled() || activity.javaClass.name != FULLSCREEN) return
-        if (!requireModels(activity)) return
         if (task != null) return clear()
         val image = current(activity) ?: return message(activity, W.IMAGE_NOT_READY())
         val active = reader(activity, source(activity, image) ?: return message(activity, W.IMAGE_NOT_READY()))
@@ -257,6 +263,7 @@ internal object ImageTranslation {
 
     private fun submit(activity: Activity, image: ImageView, active: MangaSession, refresh: Boolean = false) {
         if (!enabled() || session !== active) return
+        if (!requireModels(activity)) return
         val drawable = image.drawable ?: return message(activity, W.IMAGE_NOT_READY())
         val bitmap = bitmapOf(drawable)?.bitmap ?: return message(activity, W.IMAGE_NOT_READY())
         val index = active.requested
@@ -322,7 +329,7 @@ internal object ImageTranslation {
     }
 
     fun tools(activity: Activity) {
-        if (!enabled() || activity.javaClass.name != FULLSCREEN || !requireModels(activity)) return
+        if (!enabled() || activity.javaClass.name != FULLSCREEN) return
         val image = current(activity) ?: return message(activity, W.IMAGE_NOT_READY())
         val drawable = image.drawable ?: return message(activity, W.IMAGE_NOT_READY())
         val bitmap = bitmapOf(drawable) ?: return message(activity, W.IMAGE_NOT_READY())
@@ -386,6 +393,7 @@ internal object ImageTranslation {
     private fun runBatch(activity: Activity, active: MangaSession, save: Boolean,
                          single: Pair<MangaPage, BitmapDrawable>? = null) {
         if (!enabled() || session !== active || task != null) return
+        if (single == null && !requireModels(activity)) return
         background?.let { TaskManager.cancel(it.record.id) }
         val handle = TaskManager.begin(TaskKind.TRANSLATE, when {
             single != null -> W.MANGA_SAVE(); save -> W.MANGA_SAVE_ALL(); else -> W.MANGA_ALL()
